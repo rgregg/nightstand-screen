@@ -91,20 +91,47 @@ static void test_handshake_until_page() {
   TEST_ASSERT_TRUE(h.should_send_startup(0));
   TEST_ASSERT_FALSE(h.should_send_startup(2000));
   TEST_ASSERT_TRUE(h.should_send_startup(5000));
-  h.on_command(parse_command("pageType~screensaver"));
+  h.on_command(parse_command("pageType~screensaver"), 5000);
   TEST_ASSERT_FALSE(h.should_send_startup(10000));
   TEST_ASSERT_FALSE(h.should_send_startup(60000));
+}
+
+static void test_new_session_restarts_handshake() {
+  // Broker restart: the board's one announce can land before the add-on resubscribes,
+  // so a new session must retry until a page arrives.
+  Handshake h;
+  TEST_ASSERT_TRUE(h.should_send_startup(0));
+  h.on_command(parse_command("pageType~screensaver"), 1000);
+  TEST_ASSERT_FALSE(h.should_send_startup(2000));
+  h.restart();
+  TEST_ASSERT_TRUE(h.should_send_startup(3000));
+  TEST_ASSERT_FALSE(h.should_send_startup(4000));
+  TEST_ASSERT_TRUE(h.should_send_startup(8000));
+  h.on_command(parse_command("pageType~cardGrid"), 8500);
+  TEST_ASSERT_FALSE(h.should_send_startup(14000));
+}
+
+static void test_addon_silence_reannounces() {
+  // The add-on sends time~ every minute; three silent minutes means it lost us.
+  Handshake h;
+  TEST_ASSERT_TRUE(h.should_send_startup(0));
+  h.on_command(parse_command("pageType~screensaver"), 1000);
+  h.on_command(parse_command("time~09:06~"), 61000);
+  TEST_ASSERT_FALSE(h.should_send_startup(61000 + 179000));
+  TEST_ASSERT_TRUE(h.should_send_startup(61000 + 181000));
+  TEST_ASSERT_FALSE(h.should_send_startup(61000 + 183000));
+  TEST_ASSERT_TRUE(h.should_send_startup(61000 + 186000));
 }
 
 static void test_pageStartup_restarts_handshake() {
   Handshake h;
   TEST_ASSERT_TRUE(h.should_send_startup(0));
-  h.on_command(parse_command("pageType~screensaver"));
+  h.on_command(parse_command("pageType~screensaver"), 500);
   TEST_ASSERT_FALSE(h.should_send_startup(1000));
   std::vector<std::string> lines = read_lines(std::string(NS_FIXTURE_DIR) + "/pagestartup.txt");
   // Until the capture exists, use the line the add-on sends on start (panel.py).
   if (lines.empty()) lines.push_back("pageType~pageStartup");
-  for (const auto& l : lines) h.on_command(parse_command(l));
+  for (const auto& l : lines) h.on_command(parse_command(l), 1500);
   TEST_ASSERT_TRUE(h.should_send_startup(2000));
   TEST_ASSERT_FALSE(h.should_send_startup(3000));
   TEST_ASSERT_TRUE(h.should_send_startup(7000));
@@ -140,6 +167,8 @@ int main(int, char**) {
   RUN_TEST(test_events_format);
   RUN_TEST(test_handshake_until_page);
   RUN_TEST(test_pageStartup_restarts_handshake);
+  RUN_TEST(test_new_session_restarts_handshake);
+  RUN_TEST(test_addon_silence_reannounces);
   RUN_TEST(test_icon_mapping);
   RUN_TEST(test_utf8_next);
   return UNITY_END();

@@ -43,13 +43,20 @@ std::string wrap_custom_recv(std::string_view ev);
 // (pageType~pageStartup) starts it again.
 class Handshake {
  public:
-  void on_command(const Command& c);
+  // Any command from the add-on counts as a sign of life; a real page ends the startup retries.
+  void on_command(const Command& c, uint32_t now_ms);
+  // A new MQTT session: retry the announce until a page arrives (the add-on may not be subscribed yet).
+  void restart();
+  // True when an `event,startup` should go out now: every kIntervalMs while in startup, and again
+  // after kSilenceMs with nothing from the add-on (it sends time~ every minute).
   bool should_send_startup(uint32_t now_ms);
   bool in_startup() const { return startup_; }
 
  private:
   static constexpr uint32_t kIntervalMs = 5000;
+  static constexpr uint32_t kSilenceMs = 180000;
   bool startup_ = true;
   bool sent_ = false;
   uint32_t last_ms_ = 0;
+  uint32_t last_rx_ms_ = 0;
 };

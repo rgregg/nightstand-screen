@@ -132,7 +132,7 @@ void refresh_status() {
 void on_payload(std::string_view payload) {
   const Command c = parse_command(payload);
   g_last_cmd = std::string(payload.substr(0, 40));
-  g_handshake.on_command(c);
+  g_handshake.on_command(c, millis());
   if (c.kind == CmdKind::Time && !c.fields.empty()) g_clock.on_addon_time(c.fields[0], millis());
 }
 
@@ -202,10 +202,12 @@ void loop() {
     if (net_mqtt_connected()) {
       const uint32_t session = net_session();
       if (session != g_seen_session) {
-        // A new MQTT session: announce once so the add-on re-renders this panel.
+        // A new MQTT session: announce until the add-on draws a page, since after a broker
+        // restart it may not have resubscribed yet.
         g_seen_session = session;
-        net_publish_event(ev_startup());
-      } else if (g_handshake.should_send_startup(now)) {
+        g_handshake.restart();
+      }
+      if (g_handshake.should_send_startup(now)) {
         net_publish_event(ev_startup());
       }
     }

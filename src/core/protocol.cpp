@@ -95,17 +95,23 @@ std::string wrap_custom_recv(std::string_view ev) {
   return s;
 }
 
-void Handshake::on_command(const Command& c) {
+void Handshake::on_command(const Command& c, uint32_t now_ms) {
+  last_rx_ms_ = now_ms;
   if (c.kind != CmdKind::PageType || c.fields.empty()) return;
   if (c.fields[0] == "pageStartup") {
-    startup_ = true;
-    sent_ = false;
+    restart();
   } else {
     startup_ = false;
   }
 }
 
+void Handshake::restart() {
+  startup_ = true;
+  sent_ = false;
+}
+
 bool Handshake::should_send_startup(uint32_t now_ms) {
+  if (!startup_ && now_ms - last_rx_ms_ > kSilenceMs) restart();
   if (!startup_) return false;
   if (sent_ && now_ms - last_ms_ < kIntervalMs) return false;
   sent_ = true;
