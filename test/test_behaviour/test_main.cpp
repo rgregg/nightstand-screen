@@ -59,6 +59,15 @@ static void test_no_lux_uses_addon_value() {
   TEST_ASSERT_FALSE(b.is_dark());
 }
 
+// The add-on can set a sleep brightness of 0; a woken screen must still be readable, or
+// the next tap would be swallowed again and the screensaver could never be left.
+static void test_awake_without_lux_is_readable_under_zero_ceiling() {
+  Brightness b;
+  TEST_ASSERT_EQUAL_UINT8(0, b.update(std::nullopt, 0, true, false, 0.05f));
+  const uint8_t d = b.update(std::nullopt, 0, true, true, 0.05f);
+  TEST_ASSERT_TRUE(d >= b.readable_duty());
+}
+
 static void test_smoothing_no_jump() {
   Brightness b;
   const uint8_t start = settle(b, std::nullopt, 100);
@@ -139,6 +148,7 @@ int main(int, char**) {
   RUN_TEST(test_wake_guard);
   RUN_TEST(test_clock_fallback);
   RUN_TEST(test_clock_without_addon_uses_local);
+  RUN_TEST(test_awake_without_lux_is_readable_under_zero_ceiling);
   RUN_TEST(test_outbox_drops_when_disconnected);
   RUN_TEST(test_outbox_disconnect_drops_pending);
   return UNITY_END();

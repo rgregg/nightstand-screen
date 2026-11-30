@@ -14,7 +14,7 @@ uint8_t Brightness::readable_duty() const {
 float Brightness::target_pct(std::optional<float> lux, uint8_t ceiling_pct, bool awake) const {
   const float floor_pct = cfg_.min_readable_pct;
   const float ceil_pct = std::max<float>(ceiling_pct, floor_pct);
-  if (!lux) return std::min<float>(ceiling_pct, 100.f);
+  if (!lux) return awake ? std::min<float>(ceil_pct, 100.f) : std::min<float>(ceiling_pct, 100.f);
   if (dark_) return awake ? floor_pct : 0.f;
   const float lo = std::log(cfg_.dark_off_lux);
   const float hi = std::log(cfg_.full_lux);
