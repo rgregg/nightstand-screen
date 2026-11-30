@@ -1,0 +1,7 @@
+date~Monday, Nov 30
+time~15:07~
+pageType~screensaver
+weatherUpdate~text~iid.baRZ8Yo2Vd~~25375~PirateWeather~51°C~text~iid.P795BFAx7U~~25375~Tue~48°C~text~iid.U1SHmZDE27~~25375~Wed~47°C~text~iid.ooTWkNOL7W~~25375~Thu~46°C~text~iid.9JWV4EdyQB~~38066~Fri~47°C
+statusUpdate~~~~~~
+timeout~60
+dimmode~10~100~6371~~0

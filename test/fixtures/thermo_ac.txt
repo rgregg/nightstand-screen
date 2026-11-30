@@ -1,0 +1,2 @@
+pageType~cardThermo
+entityUpd~Bedroom AC~button~navigate.B78D3CsJQ0~~65535~Windows~Press~button~navigate.nPQokqJ1pm~~65535~Heated Floors~Press~iid.Sd6XlTc6C5~66 °F~610~Off\n(Off)~610~880~10~~1024~0~heat_cool~~11487~0~cool~~60897~0~dry~~64512~0~heat~~35921~0~fan_only~~35921~1~off~~~~~~~~~Currently~State~Operation~~~0

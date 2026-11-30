@@ -1,0 +1,2 @@
+pageType~cardEntities
+entityUpd~Windows~button~navigate.MGKP0KUpnl~~65535~Bathroom~Press~button~navigate.Rz3OhqM5ly~~65535~Bedroom AC~Press~shutter~iid.h7CYyS3b5w~~17299~East~|||disable|enable|enable~shutter~iid.w8jzZLpdqM~~17299~South~|||disable|enable|enable
