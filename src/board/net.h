@@ -13,5 +13,8 @@ bool net_wifi_connected();
 // Increments every time a new MQTT session comes up.
 uint32_t net_session();
 void net_publish_event(const std::string& ev);  // wraps as {"CustomRecv":...}
+// Call before net_begin. Without a light sensor no lux entity is announced to HA
+// and net_publish_lux is ignored.
+void net_set_lux_sensor_present(bool present);
 void net_publish_lux(float lux);
 std::string net_ip();

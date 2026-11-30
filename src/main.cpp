@@ -35,7 +35,12 @@ std::string g_last_cmd = "-";
 
 lv_obj_t* g_status = nullptr;
 
+constexpr uint8_t kVeml7700Addr = 0x10;
+bool g_lux_present = false;
+
+// One pass over the sensor bus at boot, logged; notes whether a VEML7700 answers.
 void i2c_scan() {
+  const uint32_t start = millis();
   Serial.print("[i2c] sensor bus (SDA 18 / SCL 17):");
   int found = 0;
   for (uint8_t addr = 1; addr < 127; ++addr) {
@@ -43,9 +48,11 @@ void i2c_scan() {
     if (Wire.endTransmission() == 0) {
       Serial.printf(" 0x%02X", addr);
       ++found;
+      if (addr == kVeml7700Addr) g_lux_present = true;
     }
   }
-  Serial.println(found ? "" : " none");
+  Serial.printf("%s (%lu ms)\n", found ? "" : " none", static_cast<unsigned long>(millis() - start));
+  Serial.printf("[lux] VEML7700 %s\n", g_lux_present ? "found" : "absent; backlight follows the add-on dimmode");
 }
 
 void touch_indev_cb(lv_indev_t*, lv_indev_data_t* data) {
@@ -157,6 +164,7 @@ void setup() {
 
   backlight_init();
   Wire.begin(kSensorI2cSda, kSensorI2cScl, 100000U);
+  Wire.setTimeOut(10);  // an empty or floating bus must not stall boot
   i2c_scan();
   touch_init();
   if (display_init()) {
@@ -172,6 +180,7 @@ void setup() {
     show_portal_screen();
   } else {
     Serial.printf("[boot] panel %s\n", g_cfg.panel.c_str());
+    net_set_lux_sensor_present(g_lux_present);
     net_begin(g_cfg, on_payload);
     portal_begin_sta(g_cfg);
     ota_web_setup(portal_server());

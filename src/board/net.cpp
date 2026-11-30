@@ -33,6 +33,7 @@ std::string g_send_topic, g_recv_topic, g_lwt_topic, g_lux_topic, g_client_id;
 std::mutex g_mu;
 std::deque<std::string> g_in;   // net task -> main
 std::deque<std::string> g_out;  // main -> net task (already wrapped)
+bool g_lux_present = false;
 float g_lux = -1.f;
 bool g_lux_new = false;
 
@@ -74,7 +75,7 @@ bool mqtt_connect() {
   }
   g_mqtt.publish(g_lwt_topic.c_str(), "Online", true);
   g_mqtt.subscribe(g_send_topic.c_str());
-  publish_discovery();
+  if (g_lux_present) publish_discovery();
   Serial.println("[net] mqtt connected");
   return true;
 }
@@ -199,7 +200,10 @@ void net_publish_event(const std::string& ev) {
   g_out.push_back(wrap_custom_recv(ev));
 }
 
+void net_set_lux_sensor_present(bool present) { g_lux_present = present; }
+
 void net_publish_lux(float lux) {
+  if (!g_lux_present) return;
   std::lock_guard<std::mutex> lock(g_mu);
   g_lux = lux;
   g_lux_new = true;
