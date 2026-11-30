@@ -220,6 +220,9 @@ void portal_begin_setup() {
   kick_scan();
   s_started = true;
   Serial.printf("[portal] setup AP \"%s\" at http://%s/\n", s_ap_ssid.c_str(), kApIp.toString().c_str());
+  // Also on serial: USB access already means you can reflash, so this adds no exposure and lets
+  // a bench host provision the board without reading the screen.
+  Serial.printf("[portal] setup AP passphrase: %s\n", s_ap_pass.c_str());
 }
 
 void portal_begin_sta(const PanelConfig& current) {
