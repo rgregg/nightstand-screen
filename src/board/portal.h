@@ -13,3 +13,11 @@ void portal_loop();
 bool portal_setup_active();
 String portal_ap_ssid();
 WebServer& portal_server();
+
+// Access control for the LAN pages: in normal mode every page needs HTTP digest
+// auth (user "admin", the stored admin password); POSTs also need a same-origin
+// Origin/Referer when one is sent. The SoftAP setup portal skips the digest auth.
+// portal_guard sends the 401/403 itself; portal_request_allowed only checks (for
+// upload callbacks, which cannot answer yet).
+bool portal_guard(bool is_post);
+bool portal_request_allowed(bool is_post);

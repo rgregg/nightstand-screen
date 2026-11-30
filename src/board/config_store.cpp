@@ -22,6 +22,7 @@ bool config_load(PanelConfig& c) {
   c.mqtt_pass = get(p, "mpass");
   c.panel = get(p, "panel");
   c.tz = get(p, "tz", d.tz);
+  c.admin_pass = get(p, "apass");
   p.end();
   return !validate(c).has_value();
 }
@@ -37,6 +38,7 @@ void config_save(const PanelConfig& c) {
   p.putString("mpass", c.mqtt_pass.c_str());
   p.putString("panel", c.panel.c_str());
   p.putString("tz", c.tz.c_str());
+  p.putString("apass", c.admin_pass.c_str());
   p.end();
 }
 

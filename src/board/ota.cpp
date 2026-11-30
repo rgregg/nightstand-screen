@@ -7,6 +7,7 @@
 #include <esp_ota_ops.h>
 
 #include "board/display.h"
+#include "board/portal.h"
 
 namespace {
 
@@ -81,10 +82,18 @@ void handle_screenshot(WebServer& server) {
 }  // namespace
 
 void ota_web_setup(WebServer& server) {
-  server.on("/update", HTTP_GET, [&server]() { server.send_P(200, "text/html", kForm); });
+  server.on("/update", HTTP_GET, [&server]() {
+    if (!portal_guard(false)) return;
+    server.send_P(200, "text/html", kForm);
+  });
   server.on(
       "/update", HTTP_POST,
       [&server]() {
+        if (!portal_guard(true)) return;  // the upload callback already refused to write
+        if (s_rollback_armed) {
+          server.send(409, "text/plain", "running image not confirmed yet; try again once it is online");
+          return;
+        }
         const bool ok = !s_failed && !Update.hasError();
         server.send(ok ? 200 : 500, "text/html",
                     ok ? "<html><body><h3>Update OK, rebooting.</h3></body></html>"
@@ -94,27 +103,34 @@ void ota_web_setup(WebServer& server) {
       [&server]() {
         HTTPUpload& up = server.upload();
         if (up.status == UPLOAD_FILE_START) {
-          s_in_progress = true;
           s_failed = false;
-          Serial.printf("[ota] start %s\n", up.filename.c_str());
-          if (s_rollback_armed) {
-            esp_ota_mark_app_valid_cancel_rollback();
-            s_rollback_armed = false;
+          // Authenticate before writing anything. Rollback is never cancelled here:
+          // the new image confirms itself once it has booted and reached MQTT.
+          if (!portal_request_allowed(true) || s_rollback_armed) {
+            s_failed = true;
+            Serial.println("[ota] upload refused");
+            return;
           }
+          s_in_progress = true;
+          Serial.printf("[ota] start %s\n", up.filename.c_str());
           if (!Update.begin(UPDATE_SIZE_UNKNOWN)) s_failed = true;
         } else if (up.status == UPLOAD_FILE_WRITE) {
           if (!s_failed && Update.write(up.buf, up.currentSize) != up.currentSize) s_failed = true;
         } else if (up.status == UPLOAD_FILE_END) {
+          if (!s_in_progress) return;
           if (!s_failed && !Update.end(true)) s_failed = true;
           Serial.printf("[ota] end %u bytes %s\n", up.totalSize, s_failed ? "FAILED" : "ok");
           s_in_progress = false;
         } else if (up.status == UPLOAD_FILE_ABORTED) {
-          Update.abort();
+          if (s_in_progress) Update.abort();
           s_failed = true;
           s_in_progress = false;
         }
       });
-  server.on("/screenshot", HTTP_GET, [&server]() { handle_screenshot(server); });
+  server.on("/screenshot", HTTP_GET, [&server]() {
+    if (!portal_guard(false)) return;
+    handle_screenshot(server);
+  });
 }
 
 bool ota_in_progress() {

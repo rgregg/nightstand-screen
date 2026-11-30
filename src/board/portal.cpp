@@ -6,6 +6,7 @@
 #include <WiFi.h>
 
 #include "board/config_store.h"
+#include "core/web_guard.h"
 
 namespace {
 
@@ -91,6 +92,9 @@ String form_html(const String& error) {
   b += "<p class=hint>Topics: cmnd/&lt;panel&gt;/CustomSend and tele/&lt;panel&gt;/RESULT. "
        "Add the same name as a panel in the NSPanel add-on (model eu, updateMode manual).</p>";
   b += field("Time zone (POSIX)", "tz", esc(c.tz));
+  b += field("Admin password (user \"admin\")", "apass", "", "password",
+             c.admin_pass.empty() ? "required minlength=8" : "minlength=8 placeholder=\"(unchanged)\"");
+  b += "<p class=hint>The admin password protects this page, firmware update and screenshots on your network.</p>";
   b += "<p class=hint>Blank password fields keep the stored value.</p>"
        "<button type=submit>Save &amp; reboot</button></form>";
   if (!s_setup) b += "<p><a href=/update>Firmware update</a> &middot; <a href=/screenshot>Screenshot</a></p>";
@@ -104,9 +108,13 @@ std::string arg(const char* name) {
   return std::string(v.c_str());
 }
 
-void handle_form() { s_web.send(200, "text/html", form_html("")); }
+void handle_form() {
+  if (!portal_guard(false)) return;
+  s_web.send(200, "text/html", form_html(""));
+}
 
 void handle_save() {
+  if (!portal_guard(true)) return;
   PanelConfig form;
   form.wifi_ssid = arg("ssid");
   form.wifi_pass = std::string(s_web.arg("wpass").c_str());  // passwords are not trimmed
@@ -117,6 +125,7 @@ void handle_save() {
   form.mqtt_pass = std::string(s_web.arg("mpass").c_str());
   form.panel = arg("panel");
   form.tz = arg("tz");
+  form.admin_pass = std::string(s_web.arg("apass").c_str());
   if (form.tz.empty()) form.tz = PanelConfig{}.tz;
   PanelConfig merged = merge_form(s_current, form);
   if (auto err = validate(merged)) {
@@ -131,6 +140,18 @@ void handle_save() {
   s_reboot_at_ms = millis() + 1500;
 }
 
+void handle_not_found();
+
+void register_routes() {
+  static const char* kHeaders[] = {"Origin", "Referer"};
+  s_web.collectHeaders(kHeaders, 2);
+  s_web.on("/", handle_form);
+  s_web.on("/config", handle_form);
+  s_web.on("/save", HTTP_POST, handle_save);
+  s_web.onNotFound(handle_not_found);
+  s_web.begin();
+}
+
 void handle_not_found() {
   if (s_setup) {
     s_web.sendHeader("Location", String("http://") + kApIp.toString() + "/", true);
@@ -141,6 +162,32 @@ void handle_not_found() {
 }
 
 }  // namespace
+
+static bool origin_ok() {
+  String src = s_web.header("Origin");
+  if (src.isEmpty()) src = s_web.header("Referer");
+  const String ip = s_setup ? kApIp.toString() : WiFi.localIP().toString();
+  return origin_allowed(src.c_str(), s_web.hostHeader().c_str(), ip.c_str());
+}
+
+static bool auth_ok() {
+  if (s_setup) return true;  // first setup: you are at the device and nothing is stored yet
+  return !s_current.admin_pass.empty() && s_web.authenticate("admin", s_current.admin_pass.c_str());
+}
+
+bool portal_request_allowed(bool is_post) { return (!is_post || origin_ok()) && auth_ok(); }
+
+bool portal_guard(bool is_post) {
+  if (is_post && !origin_ok()) {
+    s_web.send(403, "text/plain", "cross-origin request refused");
+    return false;
+  }
+  if (!auth_ok()) {
+    s_web.requestAuthentication(DIGEST_AUTH, "nightstand");
+    return false;
+  }
+  return true;
+}
 
 WebServer& portal_server() { return s_web; }
 
@@ -160,11 +207,7 @@ void portal_begin_setup() {
   }
   s_dns.setErrorReplyCode(DNSReplyCode::NoError);
   s_dns.start(53, "*", kApIp);
-  s_web.on("/", handle_form);
-  s_web.on("/config", handle_form);
-  s_web.on("/save", HTTP_POST, handle_save);
-  s_web.onNotFound(handle_not_found);
-  s_web.begin();
+  register_routes();
   kick_scan();
   s_started = true;
   Serial.printf("[portal] setup AP \"%s\" at http://%s/\n", s_ap_ssid.c_str(), kApIp.toString().c_str());
@@ -174,11 +217,7 @@ void portal_begin_sta(const PanelConfig& current) {
   if (s_started) return;
   s_setup = false;
   s_current = current;
-  s_web.on("/", handle_form);
-  s_web.on("/config", handle_form);
-  s_web.on("/save", HTTP_POST, handle_save);
-  s_web.onNotFound(handle_not_found);
-  s_web.begin();
+  register_routes();
   s_started = true;
 }
 

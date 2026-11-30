@@ -12,3 +12,16 @@ Status: early bring-up. See [docs/design.md](docs/design.md) and [docs/plan.md](
 pio test -e native-tests   # portable core, unit tests
 pio run -e nightstand      # firmware
 ```
+
+## Security
+
+- First setup runs an open SoftAP portal (`nightstand-XXXX`); you are at the device and nothing is stored
+  yet. It asks for an admin password (8+ characters), kept in NVS.
+- On the LAN, the settings page (`/`, `/config`, `/save`), firmware upload (`/update`) and `/screenshot`
+  require HTTP digest auth as user `admin`. POSTs with an `Origin`/`Referer` from another host are refused.
+- A blank password field keeps the stored value only while the Wi-Fi SSID / MQTT host is unchanged, so a
+  stored password is never sent to a new network or broker.
+- OTA: a new image must boot and reach MQTT within 3 minutes or the previous image boots again.
+- **Out of scope:** signed OTA images, secure boot and flash encryption. Anyone with the admin password, or
+  USB access to the board, can install any firmware; the MQTT and Wi-Fi passwords in NVS are readable over
+  USB. Plain MQTT (no TLS) is used.
