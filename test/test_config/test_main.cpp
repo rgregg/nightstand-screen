@@ -110,6 +110,48 @@ static void test_origin_check() {
   TEST_ASSERT_FALSE(origin_allowed("http://10.9.8.7:8080", "10.9.8.7", "10.9.8.7"));
 }
 
+static void test_setup_form_model_has_no_secrets() {
+  PanelConfig stored = good();
+  stored.wifi_pass = "old-wifi";
+  stored.mqtt_user = "panel";
+  stored.mqtt_pass = "old-mqtt";
+  PanelConfig m = setup_form_model(stored);
+  TEST_ASSERT_EQUAL_STRING("", m.wifi_pass.c_str());
+  TEST_ASSERT_EQUAL_STRING("", m.mqtt_pass.c_str());
+  TEST_ASSERT_EQUAL_STRING("", m.admin_pass.c_str());
+  TEST_ASSERT_EQUAL_STRING("net", m.wifi_ssid.c_str());  // non-secret fields may prefill
+}
+
+static void test_setup_save_never_keeps_stored_passwords() {
+  PanelConfig stored = good();
+  stored.wifi_pass = "old-wifi";
+  stored.mqtt_user = "panel";
+  stored.mqtt_pass = "old-mqtt";
+  PanelConfig form = stored;
+  form.wifi_pass = form.mqtt_pass = form.admin_pass = "";
+  PanelConfig out = apply_form(FormMode::Setup, stored, form);
+  TEST_ASSERT_EQUAL_STRING("", out.wifi_pass.c_str());
+  TEST_ASSERT_EQUAL_STRING("", out.mqtt_pass.c_str());
+  TEST_ASSERT_EQUAL_STRING("", out.admin_pass.c_str());
+  TEST_ASSERT_TRUE(validate(out).has_value());
+  PanelConfig sta = apply_form(FormMode::Authenticated, stored, form);
+  TEST_ASSERT_EQUAL_STRING("old-mqtt", sta.mqtt_pass.c_str());
+}
+
+static uint32_t g_seq = 0;
+static uint32_t seq_rand() { return g_seq++ * 2654435761u; }
+
+static void test_ap_passphrase() {
+  const std::string a = make_ap_passphrase(seq_rand);
+  const std::string b = make_ap_passphrase(seq_rand);
+  TEST_ASSERT_EQUAL(8, a.size());
+  TEST_ASSERT_TRUE(a != b);
+  for (char ch : a + b) {
+    TEST_ASSERT_TRUE_MESSAGE((ch >= 'a' && ch <= 'z') || (ch >= '2' && ch <= '9'), "unexpected character");
+    TEST_ASSERT_TRUE(ch != 'l' && ch != 'o');
+  }
+}
+
 static void test_lux_report_cadence() {
   LuxReport r;
   TEST_ASSERT_TRUE(r.should_publish(5.0f, 0));       // first value always goes out
@@ -136,5 +178,8 @@ int main(int, char**) {
   RUN_TEST(test_host_change_requires_mqtt_password);
   RUN_TEST(test_ssid_change_drops_wifi_password);
   RUN_TEST(test_origin_check);
+  RUN_TEST(test_setup_form_model_has_no_secrets);
+  RUN_TEST(test_setup_save_never_keeps_stored_passwords);
+  RUN_TEST(test_ap_passphrase);
   return UNITY_END();
 }

@@ -88,15 +88,16 @@ void show_portal_screen() {
   lv_obj_clean(scr);
   lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
   const String ssid = portal_ap_ssid();
+  const String pass = portal_ap_pass();
   lv_obj_t* t = label(scr, &lv_font_montserrat_36, 0xFFFFFF);
-  lv_label_set_text_fmt(t, "Join Wi-Fi\n%s", ssid.c_str());
+  lv_label_set_text_fmt(t, "Join Wi-Fi\n%s\npassword %s", ssid.c_str(), pass.c_str());
   lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_align(t, LV_ALIGN_LEFT_MID, 60, -40);
   lv_obj_t* h = label(scr, &lv_font_montserrat_20, 0xAAAAAA);
   lv_label_set_text(h, "then open http://192.168.4.1/\nif the setup page does not appear");
   lv_obj_align_to(h, t, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 30);
 
-  const String payload = "WIFI:S:" + ssid + ";T:nopass;;";
+  const String payload = "WIFI:S:" + ssid + ";T:WPA;P:" + pass + ";;";
   lv_obj_t* qr = lv_qrcode_create(scr);
   lv_qrcode_set_size(qr, 300);
   lv_qrcode_set_dark_color(qr, lv_color_black());

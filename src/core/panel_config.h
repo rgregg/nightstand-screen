@@ -23,3 +23,18 @@ std::string lwt_topic(const PanelConfig& c);   // tele/<panel>/LWT
 // Wi-Fi password is dropped when the SSID changes and the MQTT password when the
 // host changes.
 PanelConfig merge_form(const PanelConfig& stored, const PanelConfig& form);
+
+// The SoftAP setup portal is open to anyone who can see the screen's passphrase,
+// so it never shows or reuses stored secrets.
+enum class FormMode { Setup, Authenticated };
+
+// What the setup form may be prefilled with: stored settings minus every password.
+PanelConfig setup_form_model(const PanelConfig& stored);
+
+// Setup mode takes the form as entered; only the authenticated LAN form applies
+// merge_form's blank-keeps-stored rules.
+PanelConfig apply_form(FormMode mode, const PanelConfig& stored, const PanelConfig& form);
+
+// Random 8-character WPA2 passphrase for the setup SoftAP (lowercase letters and
+// digits, without the look-alikes 0/1/l/o).
+std::string make_ap_passphrase(uint32_t (*rnd)());

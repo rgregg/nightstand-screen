@@ -4,6 +4,7 @@
 
 #include <Arduino.h>
 
+#include "esp_heap_caps.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_rgb.h"
 #include "freertos/FreeRTOS.h"
@@ -81,8 +82,13 @@ bool display_init() {
   lv_tick_set_cb(tick_cb);
 
   delay(kDisplayInitSettleMs);
-  if (esp_lcd_new_rgb_panel(&cfg, &g_panel) != ESP_OK) {
-    Serial.println("[display] FATAL: esp_lcd_new_rgb_panel failed, running headless");
+  const esp_err_t err = esp_lcd_new_rgb_panel(&cfg, &g_panel);
+  if (err != ESP_OK) {
+    Serial.printf("[display] FATAL: esp_lcd_new_rgb_panel failed (%s), running headless\n", esp_err_to_name(err));
+    Serial.printf("[display] psram %u bytes free %u; internal DMA free %u largest %u\n",
+                  static_cast<unsigned>(ESP.getPsramSize()), static_cast<unsigned>(ESP.getFreePsram()),
+                  static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)),
+                  static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)));
     g_panel = nullptr;
     return false;
   }

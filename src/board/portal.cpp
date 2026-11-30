@@ -4,6 +4,8 @@
 
 #include <DNSServer.h>
 #include <WiFi.h>
+#include <esp_mac.h>
+#include <esp_random.h>
 
 #include "board/config_store.h"
 #include "core/web_guard.h"
@@ -15,6 +17,7 @@ DNSServer s_dns;
 bool s_setup = false;
 bool s_started = false;
 String s_ap_ssid;
+String s_ap_pass;
 String s_scan_options;
 bool s_scan_in_flight = false;
 uint32_t s_last_scan_ms = 0;
@@ -127,7 +130,7 @@ void handle_save() {
   form.tz = arg("tz");
   form.admin_pass = std::string(s_web.arg("apass").c_str());
   if (form.tz.empty()) form.tz = PanelConfig{}.tz;
-  PanelConfig merged = merge_form(s_current, form);
+  PanelConfig merged = apply_form(s_setup ? FormMode::Setup : FormMode::Authenticated, s_current, form);
   if (auto err = validate(merged)) {
     s_current = merged;  // the form never echoes passwords back
     s_web.send(400, "text/html", form_html(err->c_str()));
@@ -194,15 +197,21 @@ WebServer& portal_server() { return s_web; }
 void portal_begin_setup() {
   if (s_started) return;
   s_setup = true;
-  config_load(s_current);  // partial values (if any) prefill the form
+  // Prefill only non-secret fields; stored passwords never reach this open-ish portal.
+  PanelConfig stored;
+  config_load(stored);
+  s_current = setup_form_model(stored);
   WiFi.mode(WIFI_AP_STA);
   uint8_t mac[6] = {0};
-  WiFi.macAddress(mac);
+  esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
   char suffix[5];
   snprintf(suffix, sizeof(suffix), "%02X%02X", mac[4], mac[5]);
   s_ap_ssid = String("nightstand-") + suffix;
+  // WPA2 with a fresh passphrase each boot, shown only on the screen: joining
+  // proves you are in front of the device.
+  s_ap_pass = make_ap_passphrase([]() { return static_cast<uint32_t>(esp_random()); }).c_str();
   WiFi.softAPConfig(kApIp, kApIp, IPAddress(255, 255, 255, 0));
-  if (!WiFi.softAP(s_ap_ssid.c_str())) {
+  if (!WiFi.softAP(s_ap_ssid.c_str(), s_ap_pass.c_str())) {
     Serial.println("[portal] softAP failed");
   }
   s_dns.setErrorReplyCode(DNSReplyCode::NoError);
@@ -238,3 +247,4 @@ void portal_loop() {
 
 bool portal_setup_active() { return s_setup && s_started; }
 String portal_ap_ssid() { return s_ap_ssid; }
+String portal_ap_pass() { return s_ap_pass; }

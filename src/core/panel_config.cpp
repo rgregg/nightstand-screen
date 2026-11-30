@@ -36,3 +36,22 @@ PanelConfig merge_form(const PanelConfig& stored, const PanelConfig& form) {
   if (out.admin_pass.empty()) out.admin_pass = stored.admin_pass;
   return out;
 }
+
+PanelConfig setup_form_model(const PanelConfig& stored) {
+  PanelConfig m = stored;
+  m.wifi_pass.clear();
+  m.mqtt_pass.clear();
+  m.admin_pass.clear();
+  return m;
+}
+
+PanelConfig apply_form(FormMode mode, const PanelConfig& stored, const PanelConfig& form) {
+  return mode == FormMode::Authenticated ? merge_form(stored, form) : form;
+}
+
+std::string make_ap_passphrase(uint32_t (*rnd)()) {
+  static const char kChars[] = "abcdefghijkmnpqrstuvwxyz23456789";  // 32 symbols
+  std::string out;
+  for (int i = 0; i < 8; ++i) out.push_back(kChars[rnd() % 32]);
+  return out;
+}
