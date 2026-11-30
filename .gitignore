@@ -1,0 +1,6 @@
+.pio/
+.superpowers/
+.vscode/
+*.bin
+__pycache__/
+*.pyc
