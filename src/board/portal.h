@@ -1,0 +1,15 @@
+#pragma once
+#include <Arduino.h>
+#include <WebServer.h>
+
+#include "core/panel_config.h"
+
+// Settings web UI. In setup mode it runs an open SoftAP "nightstand-XXXX" with a
+// captive DNS; in normal mode the same form is served at /config on the LAN.
+// Saving a valid form stores it and reboots.
+void portal_begin_setup();         // SoftAP + captive portal
+void portal_begin_sta(const PanelConfig& current);  // /config on the station IP
+void portal_loop();
+bool portal_setup_active();
+String portal_ap_ssid();
+WebServer& portal_server();

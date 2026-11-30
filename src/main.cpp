@@ -1,12 +1,19 @@
-// Board bring-up: display, touch, backlight and a scan of the sensor I2C bus.
 #include <Arduino.h>
 #include <Wire.h>
 #include <esp_mac.h>
 #include <lvgl.h>
 
+#include <ctime>
+
 #include "board/backlight.h"
+#include "board/config_store.h"
 #include "board/display.h"
+#include "board/net.h"
+#include "board/ota.h"
+#include "board/portal.h"
 #include "board/touch_gt911.h"
+#include "core/clock_source.h"
+#include "core/protocol.h"
 
 #ifndef NS_FIRMWARE_VERSION
 #define NS_FIRMWARE_VERSION "dev"
@@ -16,11 +23,17 @@ namespace {
 
 constexpr int kSensorI2cSda = 18;
 constexpr int kSensorI2cScl = 17;
-constexpr uint32_t kScanEveryMs = 30000;
+constexpr int kBootPin = 0;
+constexpr uint32_t kWipeHoldMs = 3000;
 
-lv_obj_t* g_touch_label = nullptr;
-lv_obj_t* g_dot = nullptr;
-int16_t g_last_x = -1, g_last_y = -1;
+PanelConfig g_cfg;
+bool g_setup_mode = false;
+Handshake g_handshake;
+ClockSource g_clock;
+uint32_t g_seen_session = 0;
+std::string g_last_cmd = "-";
+
+lv_obj_t* g_status = nullptr;
 
 void i2c_scan() {
   Serial.print("[i2c] sensor bus (SDA 18 / SCL 17):");
@@ -41,49 +54,95 @@ void touch_indev_cb(lv_indev_t*, lv_indev_data_t* data) {
     data->state = LV_INDEV_STATE_PRESSED;
     data->point.x = x;
     data->point.y = y;
-    if (x != g_last_x || y != g_last_y) {
-      g_last_x = x;
-      g_last_y = y;
-      Serial.printf("[touch] %d,%d\n", x, y);
-      lv_label_set_text_fmt(g_touch_label, "touch: %d, %d", x, y);
-      lv_obj_set_pos(g_dot, x - 10, y - 10);
-    }
   } else {
     data->state = LV_INDEV_STATE_RELEASED;
   }
 }
 
-void build_screen() {
+lv_obj_t* label(lv_obj_t* parent, const lv_font_t* font, uint32_t color) {
+  lv_obj_t* l = lv_label_create(parent);
+  lv_obj_set_style_text_font(l, font, 0);
+  lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
+  return l;
+}
+
+void show_message(const char* text) {
   lv_obj_t* scr = lv_screen_active();
+  lv_obj_clean(scr);
+  lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
+  lv_obj_t* l = label(scr, &lv_font_montserrat_28, 0xFFFFFF);
+  lv_label_set_text(l, text);
+  lv_obj_center(l);
+  lv_timer_handler();
+}
+
+void show_portal_screen() {
+  lv_obj_t* scr = lv_screen_active();
+  lv_obj_clean(scr);
+  lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
+  const String ssid = portal_ap_ssid();
+  lv_obj_t* t = label(scr, &lv_font_montserrat_36, 0xFFFFFF);
+  lv_label_set_text_fmt(t, "Join Wi-Fi\n%s", ssid.c_str());
+  lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_align(t, LV_ALIGN_LEFT_MID, 60, -40);
+  lv_obj_t* h = label(scr, &lv_font_montserrat_20, 0xAAAAAA);
+  lv_label_set_text(h, "then open http://192.168.4.1/\nif the setup page does not appear");
+  lv_obj_align_to(h, t, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 30);
+
+  const String payload = "WIFI:S:" + ssid + ";T:nopass;;";
+  lv_obj_t* qr = lv_qrcode_create(scr);
+  lv_qrcode_set_size(qr, 300);
+  lv_qrcode_set_dark_color(qr, lv_color_black());
+  lv_qrcode_set_light_color(qr, lv_color_white());
+  lv_qrcode_update(qr, payload.c_str(), payload.length());
+  lv_obj_set_style_border_color(qr, lv_color_white(), 0);
+  lv_obj_set_style_border_width(qr, 10, 0);
+  lv_obj_align(qr, LV_ALIGN_RIGHT_MID, -60, 0);
+}
+
+void build_status_screen() {
+  lv_obj_t* scr = lv_screen_active();
+  lv_obj_clean(scr);
   lv_obj_set_style_bg_color(scr, lv_color_hex(0x101418), 0);
-  lv_obj_t* title = lv_label_create(scr);
-  lv_label_set_text(title, "nightstand-screen bring-up " NS_FIRMWARE_VERSION);
-  lv_obj_set_style_text_color(title, lv_color_white(), 0);
-  lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 16);
+  g_status = label(scr, &lv_font_montserrat_28, 0xFFFFFF);
+  lv_obj_center(g_status);
+}
 
-  g_touch_label = lv_label_create(scr);
-  lv_label_set_text(g_touch_label, "touch: -");
-  lv_obj_set_style_text_font(g_touch_label, &lv_font_montserrat_36, 0);
-  lv_obj_set_style_text_color(g_touch_label, lv_color_hex(0x7FD1FF), 0);
-  lv_obj_center(g_touch_label);
+void refresh_status() {
+  if (g_status == nullptr) return;
+  std::tm tm{};
+  const time_t now = time(nullptr);
+  const bool synced = now > 1700000000;
+  if (synced) localtime_r(&now, &tm);
+  const std::string clock = g_clock.display(millis(), synced ? &tm : nullptr);
+  lv_label_set_text_fmt(g_status, "%s\npanel %s\nwifi %s  mqtt %s\n%s\nlast: %.40s\n%s", clock.c_str(),
+                        g_cfg.panel.c_str(), net_wifi_connected() ? "up" : "down",
+                        net_mqtt_connected() ? "up" : "down", net_ip().c_str(), g_last_cmd.c_str(),
+                        NS_FIRMWARE_VERSION);
+}
 
-  // Corner markers to aim at.
-  const lv_align_t corners[4] = {LV_ALIGN_TOP_LEFT, LV_ALIGN_TOP_RIGHT, LV_ALIGN_BOTTOM_LEFT,
-                                 LV_ALIGN_BOTTOM_RIGHT};
-  for (lv_align_t a : corners) {
-    lv_obj_t* m = lv_obj_create(scr);
-    lv_obj_set_size(m, 24, 24);
-    lv_obj_set_style_bg_color(m, lv_color_hex(0xFF8800), 0);
-    lv_obj_set_style_border_width(m, 0, 0);
-    lv_obj_align(m, a, 0, 0);
+void on_payload(std::string_view payload) {
+  const Command c = parse_command(payload);
+  g_last_cmd = std::string(payload.substr(0, 40));
+  g_handshake.on_command(c);
+  if (c.kind == CmdKind::Time && !c.fields.empty()) g_clock.on_addon_time(c.fields[0], millis());
+}
+
+// BOOT held at power-on for 3 s wipes the settings.
+void check_boot_wipe() {
+  pinMode(kBootPin, INPUT_PULLUP);
+  if (digitalRead(kBootPin) != LOW) return;
+  show_message("Keep holding BOOT to reset settings...");
+  backlight_set_duty(200);
+  const uint32_t start = millis();
+  while (millis() - start < kWipeHoldMs) {
+    if (digitalRead(kBootPin) != LOW) return;
+    delay(20);
   }
-
-  g_dot = lv_obj_create(scr);
-  lv_obj_set_size(g_dot, 20, 20);
-  lv_obj_set_style_radius(g_dot, LV_RADIUS_CIRCLE, 0);
-  lv_obj_set_style_bg_color(g_dot, lv_color_hex(0x00FF66), 0);
-  lv_obj_set_style_border_width(g_dot, 0, 0);
-  lv_obj_set_pos(g_dot, -40, -40);
+  config_wipe();
+  show_message("Settings erased. Restarting...");
+  delay(1000);
+  ESP.restart();
 }
 
 }  // namespace
@@ -93,31 +152,60 @@ void setup() {
   delay(200);
   uint8_t mac[6];
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
-  Serial.printf("\n[boot] nightstand-screen %s mac %02X:%02X:%02X:%02X:%02X:%02X\n",
-                NS_FIRMWARE_VERSION, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+  Serial.printf("\n[boot] nightstand-screen %s mac %02X:%02X:%02X:%02X:%02X:%02X\n", NS_FIRMWARE_VERSION,
+                mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 
   backlight_init();
   Wire.begin(kSensorI2cSda, kSensorI2cScl, 100000U);
   i2c_scan();
   touch_init();
-
   if (display_init()) {
     lv_indev_t* indev = lv_indev_create();
     lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(indev, touch_indev_cb);
-    build_screen();
-    lv_timer_handler();
   }
+  check_boot_wipe();
+
+  if (!config_load(g_cfg)) {
+    g_setup_mode = true;
+    portal_begin_setup();
+    show_portal_screen();
+  } else {
+    Serial.printf("[boot] panel %s\n", g_cfg.panel.c_str());
+    net_begin(g_cfg, on_payload);
+    portal_begin_sta(g_cfg);
+    ota_web_setup(portal_server());
+    ota_rollback_begin();
+    build_status_screen();
+  }
+  lv_timer_handler();
   delay(400);  // let the first frame land before lighting the panel
   backlight_set_duty(200);
 }
 
 void loop() {
-  static uint32_t last_scan = millis();
-  lv_timer_handler();
-  if (millis() - last_scan > kScanEveryMs) {
-    last_scan = millis();
-    i2c_scan();
+  portal_loop();
+  if (ota_in_progress()) return;
+  if (!g_setup_mode) {
+    net_loop();
+    const uint32_t now = millis();
+    if (net_mqtt_connected()) {
+      const uint32_t session = net_session();
+      if (session != g_seen_session) {
+        // A new MQTT session: announce once so the add-on re-renders this panel.
+        g_seen_session = session;
+        net_publish_event(ev_startup());
+      } else if (g_handshake.should_send_startup(now)) {
+        net_publish_event(ev_startup());
+      }
+    }
+    ota_rollback_check(net_mqtt_connected());
+    static uint32_t last_refresh = 0;
+    if (now - last_refresh > 500) {
+      last_refresh = now;
+      refresh_status();
+    }
   }
+  lv_timer_handler();
   delay(5);
 }
