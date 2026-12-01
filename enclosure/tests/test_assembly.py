@@ -1,0 +1,149 @@
+import itertools
+import math
+import os
+import sys
+
+import cadquery as cq
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import board as b  # noqa: E402
+import enclosure as e  # noqa: E402
+import plinth as pl  # noqa: E402
+import slab as s  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def asm():
+    return e.assembly()
+
+
+def vol(a, c):
+    i = a.intersect(c)
+    return i.val().Volume() if i.solids().size() else 0.0
+
+
+def inside(part, v):
+    return part.val().isInside(v)
+
+
+def test_no_part_overlap(asm):
+    for (na, a), (nc, c) in itertools.combinations(asm.items(), 2):
+        assert vol(a, c) < 0.01, (na, nc)
+
+
+def test_tongue_fits_slot(asm):
+    # tongue clears the slot walls by the slot clearance: probe just outside the tongue faces
+    p = asm["plinth"]
+    for x in (s.TONGUE_X0 + 20, b.CX, s.TONGUE_X1 - 20):
+        y = s.TONGUE_Y0 + s.TONGUE_D / 2
+        assert not inside(p, pl.to_desk_pt((x, y, s.TONGUE_Z0 - pl.SLOT_CLR / 2)))
+        assert inside(p, pl.to_desk_pt((x, y, s.TONGUE_Z0 - pl.SLOT_CLR - 0.6)))
+        assert not inside(p, pl.to_desk_pt((x, y, s.TONGUE_Z1 + pl.SLOT_CLR / 2)))
+        assert inside(p, pl.to_desk_pt((x, y, s.TONGUE_Z1 + pl.SLOT_CLR + 0.6)))
+    # the slot floor supports the tongue end
+    assert inside(p, pl.to_desk_pt((b.CX, s.TONGUE_Y0 - pl.SLOT_CLR - 0.6, 0.0)))
+
+
+def test_slab_sits_in_plinth(asm):
+    # the slab's bottom edge is below the plinth top everywhere, so no gap shows at the joint
+    for x in (s.OX0 + 1, b.CX, s.OX1 - 1):
+        for z in (s.Z_F, s.Z_BO):
+            assert pl.to_desk_pt((x, s.OY0, z)).z < pl.P_H - 0.5
+
+
+def test_screws_reach_inserts(asm):
+    p = asm["plinth"]
+    for start, d in pl._screw_axes():
+        # clear path from the counterbore up to the tongue
+        for k in range(0, int(pl.SCREW_L - pl.BITE) + 1):
+            assert not inside(p, start + d * (k + 0.01)), k
+        cb = start + d * (pl.SCREW_L - pl.BITE + 1.0)
+        assert not inside(p, cb + cq.Vector(pl.SCREW_CLR_D / 2 + 0.6, 0, 0))        # counterbore wider
+        # counterbore reaches the underside
+        t = (0.0 - start.z) / d.z
+        assert t > 0
+        assert abs((start + d * t).y) < pl.P_D1 and abs((start + d * t).x) < pl.P_W / 2
+        assert pl.BITE >= 5.0 and pl.SCREW_L <= 12.0
+
+
+def test_cable_path_clear(asm):
+    # ribbon stand-in: plug head + run inside the slab, then down the plinth passage and out the back groove
+    rib = pl.to_desk(s.ribbon_path())
+    xc = (s.CHAN_X0 + s.CHAN_X1) / 2 - 1.5
+    down = pl._board_box(xc - s.RIBBON_W / 2, xc + s.RIBBON_W / 2, s.TONGUE_Y0 - 60.0, s.TONGUE_Y0,
+                         s.CHAN_Z0 + 0.5, s.CHAN_Z0 + 0.5 + s.RIBBON_T)
+    down = down.intersect(pl._box(-200, 200, -200, 200, 0.5, 200))
+    gx = pl.to_desk_pt((s.CHAN_X0 + s.CHAN_X1) / 2 + 0.0, ).x if False else pl.to_desk_pt(
+        ((s.CHAN_X0 + s.CHAN_X1) / 2, 0, 0)).x
+    out = pl._box(gx - s.RIBBON_W / 2, gx + s.RIBBON_W / 2, -10.0, pl.P_D1 + 5, 0.5, 0.5 + s.RIBBON_T)
+    for name, part in asm.items():
+        for seg in (rib, down, out):
+            assert vol(seg, part) < 0.01, name
+
+
+def test_weight_pocket_closed(asm):
+    p = asm["plinth"]
+    x0, x1, y0, y1, z1 = pl.W_POCKET
+    # solid roof above the pocket and walls around it
+    for x in (x0 + 5, (x0 + x1) / 2, x1 - 5):
+        assert inside(p, cq.Vector(x, (y0 + y1) / 2, z1 + 0.8))
+    pocket = pl._box(x0, x1, y0, y1, pl.PLATE_T, z1)
+    for start, d in pl._screw_axes():
+        cb = cq.Workplane(obj=cq.Solid.makeCylinder(pl.CBORE_D / 2 + 1.5, 60,
+                                                    start + d * (pl.SCREW_L - pl.BITE), d))
+        assert vol(pocket, cb) < 0.01
+    gx = pl.to_desk_pt(((s.CHAN_X0 + s.CHAN_X1) / 2, 0, 0)).x
+    assert vol(pocket, pl._box(gx - pl.GROOVE_W / 2 - 1.5, gx + pl.GROOVE_W / 2 + 1.5, -40, 40, 0, 10)) < 0.01
+
+
+def test_sensor_window_light_tight(asm):
+    # straight lines from points on the screen opening to the sensor pocket interior all pass through solid
+    parts = list(asm.values())
+    sx, sy, sz = pl.SENS_POCKET
+    y0 = pl.P_D0 + pl.FRONT_WALL
+    targets = [cq.Vector(x, y0 + sy / 2, z) for x in (-sx / 3, 0, sx / 3) for z in (4.0, pl.SENS_WIN_Z, sz - 2)]
+    cx, cy = b.CX, b.CY
+    screen = [pl.to_desk_pt((cx + dx, cy + dy, s.Z_F)) for dx in (-50, 0, 50) for dy in (-30, 0, 30)]
+    for a in screen:
+        for t in targets:
+            blocked = False
+            for k in range(1, 60):
+                pnt = a + (t - a) * (k / 60.0)
+                if any(inside(part, pnt) for part in parts):
+                    blocked = True
+                    break
+            assert blocked, (a, t)
+    # the window looks forward and sits low, below the screen's bottom edge
+    assert pl.SENS_WIN_Z < pl.to_desk_pt((cx, s.OY0, s.Z_F)).z
+
+
+def test_center_of_mass_inside_footprint(asm):
+    # PETG 1.27 g/cm3 and wood PLA 1.15 g/cm3 printed at ~40 % effective density; board 40 g; steel 7.85 g/cm3
+    # filling the weight pocket at 50 % packing.
+    def mass_and_com(part, rho):
+        v = part.val()
+        return v.Volume() * rho / 1000.0, v.Center()
+    items = [mass_and_com(asm["bezel"], 1.27 * 0.4), mass_and_com(asm["back"], 1.27 * 0.4),
+             mass_and_com(asm["plinth"], 1.15 * 0.4), mass_and_com(asm["bottom_plate"], 1.27 * 0.4)]
+    items.append((40.0, pl.to_desk_pt((b.CX, b.CY, -2.0))))
+    x0, x1, y0, y1, z1 = pl.W_POCKET
+    steel = (x1 - x0) * (y1 - y0) * (z1 - pl.PLATE_T) / 1000.0 * 7.85 * 0.5
+    items.append((steel, cq.Vector((x0 + x1) / 2, (y0 + y1) / 2, (z1 + pl.PLATE_T) / 2)))
+    m = sum(i[0] for i in items)
+    com = sum((i[1] * i[0] for i in items), cq.Vector(0, 0, 0)) / m
+    assert pl.P_D0 + 10 < com.y < pl.P_D1 - 10, com
+    # a 2 N push at the screen centre (where a finger lands), backward, must not tip it over the rear edge
+    tap_z = pl.to_desk_pt((b.CX, b.CY, s.Z_F)).z
+    assert m / 1000.0 * 9.81 * (pl.P_D1 - com.y) > 2.0 * tap_z, (m, com.y, tap_z)
+
+
+def test_four_feet_clear_of_cavities(asm):
+    p = asm["plinth"]
+    f = pl.feet()
+    assert len(f) == 4
+    for x, y in f:
+        assert not inside(p, cq.Vector(x, y, pl.FOOT_H / 2))            # recess cut
+        for dx, dy in ((pl.FOOT_D / 2 + 0.8, 0), (-pl.FOOT_D / 2 - 0.8, 0), (0, pl.FOOT_D / 2 + 0.8),
+                       (0, -pl.FOOT_D / 2 - 0.8)):
+            assert inside(p, cq.Vector(x + dx, y + dy, pl.FOOT_H / 2)), (x, y, dx, dy)   # solid rim around it
