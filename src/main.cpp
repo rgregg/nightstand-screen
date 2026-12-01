@@ -41,7 +41,7 @@ bool g_ui_active = false;
 PanelState g_state;
 TouchGate g_gate;
 SleepTimer g_sleep;
-Brightness g_brightness;  // readable level for the wake guard
+Brightness g_brightness;
 uint32_t g_awake_until = 0;
 std::string g_sleep_page;
 constexpr uint32_t kDefaultAwakeS = 20;
@@ -178,6 +178,20 @@ void refresh_status_line() {
   ui_set_status_line(buf);
 }
 
+// The add-on's dimmode is the ceiling (dim level on the screensaver, active level elsewhere);
+// with no light sensor that is the backlight level. A woken screen stays readable.
+void update_backlight(uint32_t now) {
+  static uint32_t last = 0;
+  if (now - last < 20) return;
+  const float dt = (now - last) / 1000.f;
+  last = now;
+  const bool screensaver = g_state.page() == "screensaver";
+  const Dimmode& d = g_state.dimmode();
+  const bool awake = static_cast<int32_t>(g_awake_until - now) > 0;
+  const std::optional<float> lux;  // VEML7700 driver not wired yet; sensor-less path
+  backlight_set_duty(g_brightness.update(lux, screensaver ? d.dim_pct : d.active_pct, screensaver, awake, dt));
+}
+
 void handle_tap() {
   WebServer& web = portal_server();
   if (!portal_guard(true)) return;
@@ -294,6 +308,7 @@ void loop() {
       refresh_status_line();
       ui_set_offline(!net_mqtt_connected());
     }
+    update_backlight(now);
     ui_render(now);
   }
   const uint32_t t0 = millis();
