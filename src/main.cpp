@@ -12,8 +12,12 @@
 #include "board/ota.h"
 #include "board/portal.h"
 #include "board/touch_gt911.h"
+#include "core/brightness.h"
 #include "core/clock_source.h"
+#include "core/interaction.h"
+#include "core/page_model.h"
 #include "core/protocol.h"
+#include "ui/ui.h"
 
 #ifndef NS_FIRMWARE_VERSION
 #define NS_FIRMWARE_VERSION "dev"
@@ -31,9 +35,20 @@ bool g_setup_mode = false;
 Handshake g_handshake;
 ClockSource g_clock;
 uint32_t g_seen_session = 0;
-std::string g_last_cmd = "-";
 
-lv_obj_t* g_status = nullptr;
+// Panel UI state (normal mode only).
+bool g_ui_active = false;
+PanelState g_state;
+TouchGate g_gate;
+SleepTimer g_sleep;
+Brightness g_brightness;  // readable level for the wake guard
+uint32_t g_awake_until = 0;
+std::string g_sleep_page;
+constexpr uint32_t kDefaultAwakeS = 20;
+
+// A synthetic touch from POST /tap (admin auth), for testing the panel from the bench.
+uint32_t g_fake_until = 0;
+int16_t g_fake_x = 0, g_fake_y = 0;
 
 constexpr uint8_t kVeml7700Addr = 0x10;
 bool g_lux_present = false;
@@ -55,15 +70,44 @@ void i2c_scan() {
   Serial.printf("[lux] VEML7700 %s\n", g_lux_present ? "found" : "absent; backlight follows the add-on dimmode");
 }
 
+void send_event(const std::string& ev) {
+  Serial.printf("[ui] -> %s\n", ev.c_str());
+  net_publish_event(ev);  // dropped while MQTT is down
+}
+
+uint32_t awake_ms() {
+  const uint32_t t = g_state.has_timeout() && g_state.timeout_s() > 0 ? g_state.timeout_s() : kDefaultAwakeS;
+  return t * 1000u;
+}
+
 void touch_indev_cb(lv_indev_t*, lv_indev_data_t* data) {
-  int16_t x, y;
-  if (touch_read(&x, &y)) {
-    data->state = LV_INDEV_STATE_PRESSED;
-    data->point.x = x;
-    data->point.y = y;
-  } else {
-    data->state = LV_INDEV_STATE_RELEASED;
+  int16_t x = 0, y = 0;
+  bool pressed = touch_read(&x, &y);
+  if (!pressed && static_cast<int32_t>(g_fake_until - millis()) > 0) {
+    pressed = true;
+    x = g_fake_x;
+    y = g_fake_y;
   }
+  if (g_ui_active) {
+    const uint32_t now = millis();
+    TouchAction act = TouchAction::None;
+    const bool screensaver = g_state.page() == "screensaver";
+    const bool deliver =
+        g_gate.sample(pressed, backlight_duty(), g_brightness.readable_duty(), screensaver, &act);
+    if (pressed) {
+      g_sleep.on_touch(now);
+      g_awake_until = now + awake_ms();
+    }
+    if (act == TouchAction::Wake) {
+      Serial.println("[ui] tap woke the screen (swallowed)");
+    } else if (act == TouchAction::ExitScreensaver) {
+      send_event(ev_button("screensaver", "bExit", "1"));
+    }
+    pressed = deliver;
+  }
+  data->point.x = x;
+  data->point.y = y;
+  data->state = pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
 lv_obj_t* label(lv_obj_t* parent, const lv_font_t* font, uint32_t color) {
@@ -108,32 +152,54 @@ void show_portal_screen() {
   lv_obj_align(qr, LV_ALIGN_RIGHT_MID, -60, 0);
 }
 
-void build_status_screen() {
-  lv_obj_t* scr = lv_screen_active();
-  lv_obj_clean(scr);
-  lv_obj_set_style_bg_color(scr, lv_color_hex(0x101418), 0);
-  g_status = label(scr, &lv_font_montserrat_28, 0xFFFFFF);
-  lv_obj_center(g_status);
+std::tm* local_time(std::tm& tm) {
+  const time_t now = time(nullptr);
+  if (now <= 1700000000) return nullptr;  // SNTP has not synced
+  localtime_r(&now, &tm);
+  return &tm;
 }
 
-void refresh_status() {
-  if (g_status == nullptr) return;
+// Shows the add-on's clock while it is fresh, else local SNTP time (ClockSource).
+void refresh_clock() {
   std::tm tm{};
-  const time_t now = time(nullptr);
-  const bool synced = now > 1700000000;
-  if (synced) localtime_r(&now, &tm);
-  const std::string clock = g_clock.display(millis(), synced ? &tm : nullptr);
-  lv_label_set_text_fmt(g_status, "%s\npanel %s\nwifi %s  mqtt %s\n%s\nlast: %.40s\n%s", clock.c_str(),
-                        g_cfg.panel.c_str(), net_wifi_connected() ? "up" : "down",
-                        net_mqtt_connected() ? "up" : "down", net_ip().c_str(), g_last_cmd.c_str(),
-                        NS_FIRMWARE_VERSION);
+  const std::string t = g_clock.display(millis(), local_time(tm));
+  if (!t.empty() && t != g_state.screensaver().time) {
+    Command c;
+    c.kind = CmdKind::Time;
+    c.fields = {t, g_state.screensaver().time_extra};
+    g_state.apply(c);
+  }
+}
+
+void refresh_status_line() {
+  char buf[160];
+  snprintf(buf, sizeof(buf), "panel %s  -  wifi %s  -  mqtt %s  -  %s", g_cfg.panel.c_str(),
+           net_wifi_connected() ? "up" : "down", net_mqtt_connected() ? "up" : "down", NS_FIRMWARE_VERSION);
+  ui_set_status_line(buf);
+}
+
+void handle_tap() {
+  WebServer& web = portal_server();
+  if (!portal_guard(true)) return;
+  const long x = web.arg("x").toInt(), y = web.arg("y").toInt();
+  long ms = web.hasArg("ms") ? web.arg("ms").toInt() : 120;
+  if (x < 0 || x >= kDisplayWidth || y < 0 || y >= kDisplayHeight || ms < 30 || ms > 5000) {
+    web.send(400, "text/plain", "x 0-799, y 0-479, ms 30-5000");
+    return;
+  }
+  g_fake_x = static_cast<int16_t>(x);
+  g_fake_y = static_cast<int16_t>(y);
+  g_fake_until = millis() + static_cast<uint32_t>(ms);
+  web.send(200, "text/plain", "ok");
 }
 
 void on_payload(std::string_view payload) {
   const Command c = parse_command(payload);
-  g_last_cmd = std::string(payload.substr(0, 40));
+  if (c.kind == CmdKind::PageType && !c.fields.empty()) Serial.printf("[ui] <- pageType %s\n", c.fields[0].c_str());
   g_handshake.on_command(c, millis());
   if (c.kind == CmdKind::Time && !c.fields.empty()) g_clock.on_addon_time(c.fields[0], millis());
+  g_state.apply(c);
+  if (c.kind == CmdKind::Timeout && g_state.has_timeout()) g_sleep.set_timeout_s(g_state.timeout_s());
 }
 
 // BOOT held at power-on for 3 s wipes the settings.
@@ -185,8 +251,10 @@ void setup() {
     net_begin(g_cfg, on_payload);
     portal_begin_sta(g_cfg);
     ota_web_setup(portal_server());
+    portal_server().on("/tap", HTTP_POST, handle_tap);
     ota_rollback_begin();
-    build_status_screen();
+    ui_init(&g_state, send_event);
+    g_ui_active = true;
   }
   lv_timer_handler();
   delay(400);  // let the first frame land before lighting the panel
@@ -212,12 +280,34 @@ void loop() {
       }
     }
     ota_rollback_check(net_mqtt_connected());
-    static uint32_t last_refresh = 0;
-    if (now - last_refresh > 500) {
-      last_refresh = now;
-      refresh_status();
+
+    if (g_state.page() != g_sleep_page) {
+      g_sleep_page = g_state.page();
+      g_sleep.on_page(g_sleep_page, now);
     }
+    if (g_sleep.due(now)) send_event(ev_sleep_reached(g_state.card_page()));
+
+    static uint32_t last_refresh = 0;
+    if (now - last_refresh > 1000) {
+      last_refresh = now;
+      refresh_clock();
+      refresh_status_line();
+      ui_set_offline(!net_mqtt_connected());
+    }
+    ui_render(now);
   }
+  const uint32_t t0 = millis();
   lv_timer_handler();
+  const uint32_t lv_ms = millis() - t0;
+  // Loop health, logged every 5 min: iterations and the slowest LVGL pass.
+  static uint32_t loops = 0, worst = 0, last_perf = 0;
+  ++loops;
+  if (lv_ms > worst) worst = lv_ms;
+  if (millis() - last_perf > 300000) {
+    Serial.printf("[perf] %lu loops/5min, slowest lv pass %lu ms, free psram %u\n", static_cast<unsigned long>(loops),
+                  static_cast<unsigned long>(worst), static_cast<unsigned>(ESP.getFreePsram()));
+    loops = worst = 0;
+    last_perf = millis();
+  }
   delay(5);
 }
