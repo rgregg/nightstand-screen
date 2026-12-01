@@ -37,6 +37,8 @@ std::string ev_startup();
 std::string ev_button(std::string_view entity, std::string_view action, std::string_view value = {});
 std::string ev_open_detail(std::string_view page, std::string_view iid);
 std::string ev_sleep_reached(std::string_view page);
+// Asks the add-on to send the current card again; it also ends its detail (popup) updates.
+std::string ev_render_current_page();
 std::string wrap_custom_recv(std::string_view ev);
 
 // Sends event,startup every 5 s until the add-on shows a page; an add-on restart

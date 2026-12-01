@@ -82,6 +82,7 @@ static void test_events_format() {
   TEST_ASSERT_EQUAL_STRING("event,startup,55,eu", ev_startup().c_str());
   TEST_ASSERT_EQUAL_STRING("event,pageOpenDetail,popupLight,iid.1", ev_open_detail("popupLight", "iid.1").c_str());
   TEST_ASSERT_EQUAL_STRING("event,sleepReached,cardGrid", ev_sleep_reached("cardGrid").c_str());
+  TEST_ASSERT_EQUAL_STRING("event,renderCurrentPage", ev_render_current_page().c_str());
   TEST_ASSERT_EQUAL_STRING("{\"CustomRecv\":\"a\\\"b\"}", wrap_custom_recv("a\"b").c_str());
   TEST_ASSERT_EQUAL_STRING("{\"CustomRecv\":\"a\\\\b\"}", wrap_custom_recv("a\\b").c_str());
 }

@@ -76,6 +76,8 @@ std::string ev_sleep_reached(std::string_view page) {
   return s;
 }
 
+std::string ev_render_current_page() { return "event,renderCurrentPage"; }
+
 std::string wrap_custom_recv(std::string_view ev) {
   std::string s = "{\"CustomRecv\":\"";
   for (char ch : ev) {
