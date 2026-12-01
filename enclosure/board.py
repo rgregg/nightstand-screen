@@ -20,6 +20,12 @@ BOOT_Y = (17.0, 23.0)
 RST_Y = (27.25, 33.25)
 SW_H = 4.5
 
+# P4 (sensor I2C: GND / 3.3V / IO17 / IO18) on the bottom edge, its near side 12.5 mm from the USB-C edge.
+# Connector width and plug length are estimates (JST-GH/PicoBlade-class 4-pin) until measured.
+P4_X0 = 12.5
+P4_W, P4_PLUG_L, P4_H = 7.0, 8.0, 4.0
+P4_X = (P4_X0, P4_X0 + P4_W)
+
 # Display module: centred on the hole pattern. DISP_T = PCB front face to glass face, until measured.
 DISP_W, DISP_H = 105.5, 67.2
 DISP_T = 4.0

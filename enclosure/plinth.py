@@ -35,6 +35,8 @@ SENS_HOLE_DX = 20.3
 SENS_POCKET = (28.0, 8.0, 19.0)       # X, Y, Z (open to the underside)
 FRONT_WALL = 1.6
 
+LEAD_GROOVE, LEAD_GROOVE_H = 5.0, 3.0
+
 # weight pocket (closed by a bottom plate) and feet
 W_POCKET = (-59.0, 42.0, 4.0, 45.0, 21.0)     # X0, X1, Y0, Y1, Z1 (right end clear of the feet by the groove)
 PLATE_T, PLATE_LIP = 2.0, 3.0
@@ -126,8 +128,13 @@ def plinth():
         p = p.union(boss).cut(cq.Workplane(obj=cq.Solid.makeCylinder(1.05, 2.6, cq.Vector(x, y0 - 0.05,
                                                                                          SENS_WIN_Z),
                                                                      cq.Vector(0, 1, 0))))
-    # sensor lead groove along the front underside to the cable groove
-    p = p.cut(_box(min(0, gx), max(0, gx), y0 + 1, y0 + 6, -1, 2.5))
+    # sensor lead: passage from the tongue's lead channel down to the underside, then a groove to the sensor pocket
+    p = p.cut(_board_box(s.LEAD_X0 - 0.3, s.LEAD_X1 + 0.3, s.TONGUE_Y0 - 60.0, s.TONGUE_Y0 + 0.5,
+                         s.LEAD_Z0 - 0.3, s.LEAD_Z1 + 0.3))
+    lf = lead_foot()
+    p = p.cut(_box(-LEAD_GROOVE / 2, lf.x + LEAD_GROOVE / 2, lf.y - LEAD_GROOVE / 2, lf.y + LEAD_GROOVE / 2,
+                   -1, LEAD_GROOVE_H))
+    p = p.cut(_box(-LEAD_GROOVE / 2, LEAD_GROOVE / 2, y0 + sy - 1, lf.y + LEAD_GROOVE / 2, -1, LEAD_GROOVE_H))
     # weight pocket + recess for the bottom plate
     x0, x1, wy0, wy1, wz1 = W_POCKET
     p = p.cut(_box(x0, x1, wy0, wy1, -1, wz1))
@@ -139,6 +146,13 @@ def plinth():
     return p
 
 
+def lead_foot():
+    """Where the sensor-lead passage meets the underside (desk frame, Z = 0)."""
+    a = to_desk_pt((s.LEAD_XC, s.TONGUE_Y0, (s.LEAD_Z0 + s.LEAD_Z1) / 2))
+    d = desk_dir((0, -1, 0))
+    return a + d * (-a.z / d.z)
+
+
 def groove_x():
     return to_desk_pt(((s.CHAN_X0 + s.CHAN_X1) / 2, 0, 0)).x
 
@@ -148,7 +162,7 @@ def feet():
     gx = groove_x()
     xr = gx - GROOVE_W / 2 - FOOT_D / 2 - 1.5 if gx > 0 else P_W / 2 - 10
     xl = -P_W / 2 + 10 if gx > 0 else gx + GROOVE_W / 2 + FOOT_D / 2 + 1.5
-    return [(x, y) for x in (xl, xr) for y in (P_D0 + 16, P_D1 - 10)]   # front pair behind the sensor lead groove
+    return [(x, y) for x in (xl, xr) for y in (P_D0 + 9, P_D1 - 10)]
 
 
 def _plate_screws():

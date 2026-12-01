@@ -83,6 +83,8 @@ def test_insert_holes_in_tongue(parts):
         assert (s.INSERT_Z - s.INSERT_D / 2) - s.TONGUE_Z0 >= 2.0
         assert s.TONGUE_Z1 - (s.INSERT_Z + s.INSERT_D / 2) >= 2.0
         assert x - s.INSERT_D / 2 - s.CHAN_X1 >= 2.0
+        assert min(abs(x - s.LEAD_X0), abs(x - s.LEAD_X1)) - s.INSERT_D / 2 >= 2.0 or not (
+            s.LEAD_X0 - 2 < x < s.LEAD_X1 + 2)
 
 
 def test_board_clamped(parts):
@@ -90,3 +92,11 @@ def test_board_clamped(parts):
     for x, y in b.hole_centers():
         assert inside(parts["back"], x + 2.4, y, 0.1)
         assert inside(parts["bezel"], x + 2.4, y, b.Z_PCB_FRONT - 0.1)
+
+
+def test_p4_plug_and_lead_clear(parts):
+    env = s.p4_plug()
+    assert overlap(env, parts["bezel"]) < 0.01
+    assert overlap(env, parts["back"]) < 0.01
+    for x, y in s.BOSSES:
+        assert overlap(env, s._cyl(x, y, s.BOSS_D, s.Z_F, s.Z_BI)) < 0.01

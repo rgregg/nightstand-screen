@@ -40,6 +40,11 @@ RIBBON_W, RIBBON_T = 9.0, 1.2
 CHAN_X0, CHAN_X1 = IX0 + 0.3, 1.0           # ribbon (+ sensor lead) channel, 12 mm wide
 CHAN_Z0, CHAN_Z1 = 1.9, 4.3                 # 2.4 mm tall
 
+# light-sensor lead: straight down from the P4 plug through the bottom wall and the tongue
+LEAD_W, LEAD_Z0, LEAD_Z1 = 7.0, 2.2, 4.8
+LEAD_XC = sum(b.P4_X) / 2
+LEAD_X0, LEAD_X1 = LEAD_XC - LEAD_W / 2, LEAD_XC + LEAD_W / 2
+
 # screws: bezel bosses with 2.6 mm pilots, M3x10 from the back, heads recessed in the back plate
 BOSS_D, PILOT_D, CLEAR_D, HEAD_D = 7.0, 2.6, 3.4, 6.2
 SCREW_L = 10.0
@@ -62,7 +67,7 @@ TONGUE_GAP = 0.2
 TONGUE_Y1 = OY0                              # top of the tongue = slab bottom face
 TONGUE_Y0 = OY0 - TONGUE_D
 INSERT_D, INSERT_L = 4.0, 6.0
-INSERT_X = (b.CX - 41.6, b.CX + 41.6)
+INSERT_X = (b.CX - 35.0, b.CX + 35.0)      # clear of the P4 lead channel by >= 2 mm
 INSERT_Z = (TONGUE_Z0 + TONGUE_Z1) / 2
 TONGUE = (TONGUE_X1 - TONGUE_X0, TONGUE_D, TONGUE_Z1 - TONGUE_Z0)
 
@@ -139,6 +144,7 @@ def back():
                      TONGUE_Z1))
     s = s.union(t)
     s = s.cut(_box(CHAN_X0, CHAN_X1, TONGUE_Y0 - 1, IY0 + 0.5, CHAN_Z0, CHAN_Z1))
+    s = s.cut(_box(LEAD_X0, LEAD_X1, TONGUE_Y0 - 1, IY0 + 0.5, LEAD_Z0, LEAD_Z1))
     for x in INSERT_X:
         s = s.cut(cq.Workplane(obj=cq.Solid.makeCylinder(INSERT_D / 2, INSERT_L + 0.01,
                                                          cq.Vector(x, TONGUE_Y0 - 0.01, INSERT_Z),
@@ -154,6 +160,13 @@ def ribbon_path():
     run = _box(xc - RIBBON_W / 2, xc + RIBBON_W / 2, TONGUE_Y0 - 0.5, b.USB_Y - PLUG_W / 2 + 0.01,
                CHAN_Z0 + 0.5, CHAN_Z0 + 0.5 + RIBBON_T)
     return head.union(run)
+
+
+def p4_plug():
+    """P4 plug envelope (on the PCB back face, sticking down past the bottom edge) plus the lead below it."""
+    plug = _box(b.P4_X[0], b.P4_X[1], -b.P4_PLUG_L, 1.0, 0.05, b.P4_H)
+    lead = _box(LEAD_XC - 2.5, LEAD_XC + 2.5, TONGUE_Y0 - 0.5, -b.P4_PLUG_L + 0.01, LEAD_Z0 + 0.3, LEAD_Z1 - 0.3)
+    return plug.union(lead)
 
 
 def build():

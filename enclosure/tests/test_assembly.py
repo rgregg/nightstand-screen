@@ -147,3 +147,18 @@ def test_four_feet_clear_of_cavities(asm):
         for dx, dy in ((pl.FOOT_D / 2 + 0.8, 0), (-pl.FOOT_D / 2 - 0.8, 0), (0, pl.FOOT_D / 2 + 0.8),
                        (0, -pl.FOOT_D / 2 - 0.8)):
             assert inside(p, cq.Vector(x + dx, y + dy, pl.FOOT_H / 2)), (x, y, dx, dy)   # solid rim around it
+
+
+def test_sensor_lead_path_clear(asm):
+    # lead stand-in from the P4 plug down through the tongue and plinth passage, then along the groove to the pocket
+    plug = pl.to_desk(s.p4_plug())
+    down = pl._board_box(s.LEAD_XC - 2.0, s.LEAD_XC + 2.0, s.TONGUE_Y0 - 60.0, s.TONGUE_Y0,
+                         s.LEAD_Z0 + 0.5, s.LEAD_Z1 - 0.5).intersect(pl._box(-200, 200, -200, 200, 0.6, 200))
+    lf = pl.lead_foot()
+    sy = pl.SENS_POCKET[1]
+    y0 = pl.P_D0 + pl.FRONT_WALL
+    run1 = pl._box(-1.5, lf.x + 1.5, lf.y - 1.5, lf.y + 1.5, 0.3, 2.5)
+    run2 = pl._box(-1.5, 1.5, y0 + sy - 0.5, lf.y + 1.5, 0.3, 2.5)
+    for name, part in asm.items():
+        for seg in (plug, down, run1, run2):
+            assert vol(seg, part) < 0.01, name
