@@ -4,7 +4,8 @@ Layout (board frame, seen from the back, USB-C edge at x = 0):
 - The board sits centred left/right with an 11 mm bay inside each short side. The USB side holds the right-angle
   plug and the ribbon's run down to the bottom; the other side leaves room for sideways connector plugs and keeps
   the bezel symmetric.
-- An 8 mm bay below the board carries the ribbon to the tongue and holds the two lower screw bosses.
+- An 11 mm bay below the board carries the ribbon (flat, in front of the PCB plane) and the P4 sensor lead inward
+  to one shared channel in the tongue. The tongue, and so the plinth, is narrower than the slab.
 - Bezel: front plate + walls to z = 0, plus a 1.2 mm lap-joint lip to z = 2 (as on the marina stand).
 - Back cover: back plate (z 5.0-7.0, 0.5 mm over the 4.5 mm switches) + walls; posts clamp the PCB around its holes;
   flexure tabs over BOOT/RST; four M3x10 screws from the back into bezel bosses; the tongue hangs below it.
@@ -15,7 +16,7 @@ import board as b
 import bezel_test_plate as tp
 
 CLR, WALL = 0.3, 2.4
-SIDE_BAY, BOTTOM_BAY = 11.0, 8.0
+SIDE_BAY, BOTTOM_BAY = 11.0, 11.0
 LIP_T, LIP_H, LIP_CLR = 1.2, 2.0, 0.2
 FRONT_T = tp.FRONT_T
 Z_F = b.Z_GLASS                       # front face (glass flush)
@@ -37,20 +38,23 @@ OCX, OCY = (OX0 + OX1) / 2, (OY0 + OY1) / 2
 PLUG_L, PLUG_W, PLUG_T = 8.0, 12.0, 6.5     # head: out from the board edge, along the edge, thickness
 PLUG_ZC = 1.65                              # receptacle assumed on the back of the PCB (z 0..3.3)
 RIBBON_W, RIBBON_T = 9.0, 1.2
-CHAN_X0, CHAN_X1 = IX0 + 0.3, 1.0           # ribbon (+ sensor lead) channel, 12 mm wide
-CHAN_Z0, CHAN_Z1 = 1.9, 4.3                 # 2.4 mm tall
+RIB_Z0 = -3.0                               # ribbon runs flat in front of the PCB plane, z -3.0 .. -1.8
+# shared channel down through the bezel's bottom wall and the tongue: ribbon below, sensor lead on top of it
+CHAN_X0, CHAN_X1 = 16.0, 29.0
+CHAN_Z0, CHAN_Z1 = -3.4, 1.2
+RIB_XC = (CHAN_X0 + CHAN_X1) / 2 - 1.0
 
-# light-sensor lead: straight down from the P4 plug through the bottom wall and the tongue
-LEAD_W, LEAD_Z0, LEAD_Z1 = 7.0, 2.2, 4.8
+# light-sensor lead: from the P4 plug down into the shared channel, above the ribbon
 LEAD_XC = sum(b.P4_X) / 2
-LEAD_X0, LEAD_X1 = LEAD_XC - LEAD_W / 2, LEAD_XC + LEAD_W / 2
+LEAD_W, LEAD_Z0, LEAD_Z1 = 4.0, -1.3, 0.9   # lead stand-in
+LEAD_CX = CHAN_X1 - 1.0 - LEAD_W / 2        # where it lies in the channel
 
 # screws: bezel bosses with 2.6 mm pilots, M3x10 from the back, heads recessed in the back plate
 BOSS_D, PILOT_D, CLEAR_D, HEAD_D = 7.0, 2.6, 3.4, 6.2
 SCREW_L = 10.0
 HEAD_SEAT = Z_BI                            # head pocket floor
 BOSSES = [(IX0 + 5.5, b.PCB_H - 8.0), (IX1 - 5.5, b.PCB_H - 8.0),
-          (3.5, IY0 + 4.0), (b.PCB_W - 3.5, IY0 + 4.0)]
+          (b.CX - 22.0, IY0 + 4.0), (b.CX + 22.0, IY0 + 4.0)]     # lower pair inboard, clear of the ribbon
 SKIN = 0.6                                  # material left in front of the pilot hole
 
 # PCB clamp posts on the back cover
@@ -60,14 +64,15 @@ POST_D, PEG_REL_D = 6.0, 3.2
 TAB_W, TAB_L, TAB_SLOT, PIN_D = 5.5, 8.0, 0.8, 1.5
 
 # tongue (part of the back cover)
-TONGUE_X0, TONGUE_X1 = OX0 + 1.0, OX1 - 1.0
-TONGUE_Z0, TONGUE_Z1 = -3.0, Z_BO
+TONGUE_X0 = CHAN_X0 - 3.0                   # 3 mm wall beside the channel; symmetric about the board centre
+TONGUE_X1 = 2 * b.CX - TONGUE_X0
+TONGUE_Z0, TONGUE_Z1 = -5.0, Z_BO
 TONGUE_D = 10.0
 TONGUE_GAP = 0.2
 TONGUE_Y1 = OY0                              # top of the tongue = slab bottom face
 TONGUE_Y0 = OY0 - TONGUE_D
 INSERT_D, INSERT_L = 4.0, 6.0
-INSERT_X = (b.CX - 35.0, b.CX + 35.0)      # clear of the P4 lead channel by >= 2 mm
+INSERT_X = (b.CX - 27.0, b.CX + 27.0)      # >= 2 mm of wall from the channel
 INSERT_Z = (TONGUE_Z0 + TONGUE_Z1) / 2
 TONGUE = (TONGUE_X1 - TONGUE_X0, TONGUE_D, TONGUE_Z1 - TONGUE_Z0)
 
@@ -109,6 +114,8 @@ def bezel():
     for x, y in BOSSES:
         s = s.union(_cyl(x, y, BOSS_D, Z_F + FRONT_T - 0.01, Z_SPLIT))
         s = s.cut(_cyl(x, y, PILOT_D, Z_F + SKIN, Z_SPLIT + 1))
+    # notch in the bottom wall (and lip) for the shared cable channel; it sits inside the plinth slot
+    s = s.cut(_box(CHAN_X0, CHAN_X1, OY0 - 1, IY0 + 0.5, CHAN_Z0, CHAN_Z1))
     return s
 
 
@@ -144,7 +151,6 @@ def back():
                      TONGUE_Z1))
     s = s.union(t)
     s = s.cut(_box(CHAN_X0, CHAN_X1, TONGUE_Y0 - 1, IY0 + 0.5, CHAN_Z0, CHAN_Z1))
-    s = s.cut(_box(LEAD_X0, LEAD_X1, TONGUE_Y0 - 1, IY0 + 0.5, LEAD_Z0, LEAD_Z1))
     for x in INSERT_X:
         s = s.cut(cq.Workplane(obj=cq.Solid.makeCylinder(INSERT_D / 2, INSERT_L + 0.01,
                                                          cq.Vector(x, TONGUE_Y0 - 0.01, INSERT_Z),
@@ -156,17 +162,24 @@ def ribbon_path():
     """Swept-envelope stand-in for the plug head + ribbon inside the slab, for clearance checks."""
     head = _box(-PLUG_L, -0.05, b.USB_Y - PLUG_W / 2, b.USB_Y + PLUG_W / 2, PLUG_ZC - PLUG_T / 2,
                 PLUG_ZC + PLUG_T / 2)
-    xc = (CHAN_X0 + CHAN_X1) / 2 - 1.5
-    run = _box(xc - RIBBON_W / 2, xc + RIBBON_W / 2, TONGUE_Y0 - 0.5, b.USB_Y - PLUG_W / 2 + 0.01,
-               CHAN_Z0 + 0.5, CHAN_Z0 + 0.5 + RIBBON_T)
-    return head.union(run)
+    z0, z1 = RIB_Z0, RIB_Z0 + RIBBON_T
+    sx = IX0 + 1.0 + RIBBON_W / 2                        # down the USB-side bay
+    side = _box(sx - RIBBON_W / 2, sx + RIBBON_W / 2, IY0 + 1.0, b.USB_Y - PLUG_W / 2 + 0.01, z0, z1)
+    by0 = IY0 + 1.0                                      # along the bottom bay, flat fold at each corner
+    bay = _box(sx - RIBBON_W / 2, RIB_XC + RIBBON_W / 2, by0, by0 + RIBBON_W, z0, z1)
+    drop = _box(RIB_XC - RIBBON_W / 2, RIB_XC + RIBBON_W / 2, TONGUE_Y0 - 0.5, by0 + 0.01, z0, z1)
+    return head.union(side).union(bay).union(drop)
 
 
 def p4_plug():
     """P4 plug envelope (on the PCB back face, sticking down past the bottom edge) plus the lead below it."""
     plug = _box(b.P4_X[0], b.P4_X[1], -b.P4_PLUG_L, 1.0, 0.05, b.P4_H)
-    lead = _box(LEAD_XC - 2.5, LEAD_XC + 2.5, TONGUE_Y0 - 0.5, -b.P4_PLUG_L + 0.01, LEAD_Z0 + 0.3, LEAD_Z1 - 0.3)
-    return plug.union(lead)
+    # lead leaves the plug's end, drops to just above the ribbon and slides into the channel
+    x0 = min(b.P4_X[0] + 1.0, LEAD_CX - LEAD_W / 2)
+    x1 = max(b.P4_X[1] - 1.0, LEAD_CX + LEAD_W / 2)
+    bend = _box(x0, x1, IY0 + 0.5, -b.P4_PLUG_L + 0.01, LEAD_Z0, 2.5)
+    drop = _box(LEAD_CX - LEAD_W / 2, LEAD_CX + LEAD_W / 2, TONGUE_Y0 - 0.5, IY0 + 0.51, LEAD_Z0, LEAD_Z1)
+    return plug.union(bend).union(drop)
 
 
 def build():

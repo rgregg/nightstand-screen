@@ -82,9 +82,7 @@ def test_insert_holes_in_tongue(parts):
         # >= 2 mm of wall around the 4 mm hole in z
         assert (s.INSERT_Z - s.INSERT_D / 2) - s.TONGUE_Z0 >= 2.0
         assert s.TONGUE_Z1 - (s.INSERT_Z + s.INSERT_D / 2) >= 2.0
-        assert x - s.INSERT_D / 2 - s.CHAN_X1 >= 2.0
-        assert min(abs(x - s.LEAD_X0), abs(x - s.LEAD_X1)) - s.INSERT_D / 2 >= 2.0 or not (
-            s.LEAD_X0 - 2 < x < s.LEAD_X1 + 2)
+        assert min(abs(x - s.CHAN_X0), abs(x - s.CHAN_X1)) - s.INSERT_D / 2 >= 2.0
 
 
 def test_board_clamped(parts):

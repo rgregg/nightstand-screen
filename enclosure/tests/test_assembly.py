@@ -70,12 +70,11 @@ def test_screws_reach_inserts(asm):
 def test_cable_path_clear(asm):
     # ribbon stand-in: plug head + run inside the slab, then down the plinth passage and out the back groove
     rib = pl.to_desk(s.ribbon_path())
-    xc = (s.CHAN_X0 + s.CHAN_X1) / 2 - 1.5
+    xc = s.RIB_XC
     down = pl._board_box(xc - s.RIBBON_W / 2, xc + s.RIBBON_W / 2, s.TONGUE_Y0 - 60.0, s.TONGUE_Y0,
-                         s.CHAN_Z0 + 0.5, s.CHAN_Z0 + 0.5 + s.RIBBON_T)
+                         s.RIB_Z0, s.RIB_Z0 + s.RIBBON_T)
     down = down.intersect(pl._box(-200, 200, -200, 200, 0.5, 200))
-    gx = pl.to_desk_pt((s.CHAN_X0 + s.CHAN_X1) / 2 + 0.0, ).x if False else pl.to_desk_pt(
-        ((s.CHAN_X0 + s.CHAN_X1) / 2, 0, 0)).x
+    gx = pl.groove_x()
     out = pl._box(gx - s.RIBBON_W / 2, gx + s.RIBBON_W / 2, -10.0, pl.P_D1 + 5, 0.5, 0.5 + s.RIBBON_T)
     for name, part in asm.items():
         for seg in (rib, down, out):
@@ -93,7 +92,7 @@ def test_weight_pocket_closed(asm):
         cb = cq.Workplane(obj=cq.Solid.makeCylinder(pl.CBORE_D / 2 + 1.5, 60,
                                                     start + d * (pl.SCREW_L - pl.BITE), d))
         assert vol(pocket, cb) < 0.01
-    gx = pl.to_desk_pt(((s.CHAN_X0 + s.CHAN_X1) / 2, 0, 0)).x
+    gx = pl.groove_x()
     assert vol(pocket, pl._box(gx - pl.GROOVE_W / 2 - 1.5, gx + pl.GROOVE_W / 2 + 1.5, -40, 40, 0, 10)) < 0.01
 
 
@@ -133,9 +132,13 @@ def test_center_of_mass_inside_footprint(asm):
     m = sum(i[0] for i in items)
     com = sum((i[1] * i[0] for i in items), cq.Vector(0, 0, 0)) / m
     assert pl.P_D0 + 10 < com.y < pl.P_D1 - 10, com
-    # a 2 N push at the screen centre (where a finger lands), backward, must not tip it over the rear edge
+    # a 2 N push at the screen centre (where a finger lands), backward, must not tip it over the rear feet
     tap_z = pl.to_desk_pt((b.CX, b.CY, s.Z_F)).z
-    assert m / 1000.0 * 9.81 * (pl.P_D1 - com.y) > 2.0 * tap_z, (m, com.y, tap_z)
+    pivot = min(y for _, y in pl.feet() if y > 0) + pl.FOOT_D / 2
+    assert m / 1000.0 * 9.81 * (pivot - com.y) > 2.0 * tap_z, (m, com.y, tap_z)
+    # sideways: the COM sits well inside the feet
+    xs = [x for x, _ in pl.feet()]
+    assert min(xs) + 10 < com.x < max(xs) - 10, com
 
 
 def test_four_feet_clear_of_cavities(asm):
@@ -152,13 +155,20 @@ def test_four_feet_clear_of_cavities(asm):
 def test_sensor_lead_path_clear(asm):
     # lead stand-in from the P4 plug down through the tongue and plinth passage, then along the groove to the pocket
     plug = pl.to_desk(s.p4_plug())
-    down = pl._board_box(s.LEAD_XC - 2.0, s.LEAD_XC + 2.0, s.TONGUE_Y0 - 60.0, s.TONGUE_Y0,
-                         s.LEAD_Z0 + 0.5, s.LEAD_Z1 - 0.5).intersect(pl._box(-200, 200, -200, 200, 0.6, 200))
+    down = pl._board_box(s.LEAD_CX - 1.5, s.LEAD_CX + 1.5, s.TONGUE_Y0 - 60.0, s.TONGUE_Y0,
+                         s.LEAD_Z0 + 0.3, s.LEAD_Z1 - 0.3).intersect(pl._box(-200, 200, -200, 200, 0.6, 200))
     lf = pl.lead_foot()
-    sy = pl.SENS_POCKET[1]
-    y0 = pl.P_D0 + pl.FRONT_WALL
-    run1 = pl._box(-1.5, lf.x + 1.5, lf.y - 1.5, lf.y + 1.5, 0.3, 2.5)
-    run2 = pl._box(-1.5, 1.5, y0 + sy - 0.5, lf.y + 1.5, 0.3, 2.5)
+    by = sum(pl.LEAD_BAND_Y) / 2
+    run1 = pl._box(lf.x - 1.5, lf.x + 1.5, by - 1.5, lf.y + 1.5, 0.3, 2.5)          # forward along the groove
+    run2 = pl._box(pl.SENS_POCKET[0] / 2 - 1.0, lf.x + 1.5, by - 1.5, by + 1.5, 0.3, 2.5)                   # across into the pocket
     for name, part in asm.items():
         for seg in (plug, down, run1, run2):
             assert vol(seg, part) < 0.01, name
+
+
+def test_plinth_narrower_than_slab():
+    # Ryan's mockup: a foot about 70 % of the screen's width, with the slab overhanging both ends
+    assert pl.P_W <= 0.75 * s.OW
+    # tongue slot keeps >= 3 mm of plinth wall at each end
+    for x in (s.TONGUE_X0, s.TONGUE_X1):
+        assert pl.P_W / 2 - abs(pl.to_desk_pt((x, 0, 0)).x) - pl.SLOT_CLR >= 3.0

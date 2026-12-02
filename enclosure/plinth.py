@@ -3,7 +3,9 @@ desk at Z = 0, plinth centred on X = 0.
 
 The slab leans back TILT degrees. Its tongue drops into an angled slot and is held by two M3x12 screws driven up
 from the underside (counterbored) into heat-set inserts in the tongue. The ribbon (and the light-sensor lead) go
-down a passage from the slot floor to an underside groove that leaves through a notch at the bottom of the back face.
+down one passage from the slot floor. The ribbon follows an underside groove back to a notch in the back face; the
+lead turns forward along a short groove to the sensor pocket. The plinth is narrower than the slab (about 70 %), so
+the slab's ends overhang it.
 """
 import math
 
@@ -13,8 +15,8 @@ import board as b
 import slab as s
 
 T = math.radians(b.TILT)
-P_W = s.OW + 2 * 6.0                 # plinth width
-P_D0, P_D1 = -35.0, 50.0             # plinth depth (Y); deep at the back so a tap can't tip it
+P_W = 108.0                           # plinth width (the slab is 150.65)
+P_D0, P_D1 = -35.0, 58.0             # plinth depth (Y); deep at the back so a tap can't tip it
 P_H = 30.0
 P_R, BED_CH = 4.0, 0.6
 RECESS = 3.0                          # how far the slab's front-bottom edge sits below the plinth top
@@ -36,9 +38,12 @@ SENS_POCKET = (28.0, 8.0, 19.0)       # X, Y, Z (open to the underside)
 FRONT_WALL = 1.6
 
 LEAD_GROOVE, LEAD_GROOVE_H = 5.0, 3.0
+LEAD_BAND_Y = (-29.0, -24.0)          # lead groove: in front of the screw counterbores, into the sensor pocket
+GROOVE_Y0 = LEAD_BAND_Y[0]            # the ribbon groove starts here so the lead band can join it
 
 # weight pocket (closed by a bottom plate) and feet
-W_POCKET = (-59.0, 42.0, 4.0, 45.0, 21.0)     # X0, X1, Y0, Y1, Z1 (right end clear of the feet by the groove)
+W_POCKET = (-47.0, 28.0, -2.0, 42.0, 21.0)    # X0, X1, Y0, Y1, Z1
+FEET = [(-44.0, -26.0), (15.0, -12.0), (-44.0, 51.0), (22.0, 51.0)]   # the groove takes the right-front corner
 PLATE_T, PLATE_LIP = 2.0, 3.0
 FOOT_D, FOOT_H = 10.0, 1.0
 
@@ -104,13 +109,12 @@ def plinth():
     p = p.cut(_board_box(s.TONGUE_X0 - c, s.TONGUE_X1 + c, s.TONGUE_Y0 - c, s.OY0 + 1.0,
                          s.TONGUE_Z0 - c, s.TONGUE_Z1 + c))
     p = p.cut(_board_box(s.OX0 - c, s.OX1 + c, s.OY0 - c, s.OY0 + 40.0, s.Z_F - c, s.Z_BO + c))
-    # ribbon passage: from the tongue's channel straight down (along the slab) to the underside
+    # cable passage (ribbon + sensor lead): from the tongue's channel straight down (along the slab) to the underside
     p = p.cut(_board_box(s.CHAN_X0 - 0.3, s.CHAN_X1 + 0.3, s.TONGUE_Y0 - 60.0, s.TONGUE_Y0 + 0.5,
                          s.CHAN_Z0 - 0.3, s.CHAN_Z1 + 0.3))
-    # underside groove: from the passage's foot to the back face
-    gx = to_desk_pt(((s.CHAN_X0 + s.CHAN_X1) / 2, 0, 0)).x
-    foot = to_desk_pt(((s.CHAN_X0 + s.CHAN_X1) / 2, s.TONGUE_Y0 - 60.0, s.CHAN_Z0))
-    p = p.cut(_box(gx - GROOVE_W / 2, gx + GROOVE_W / 2, min(foot.y, -20.0) - 2, P_D1 + 1, -1, GROOVE_H))
+    # underside groove: from in front of the passage's foot to the back face
+    gx = groove_x()
+    p = p.cut(_box(gx - GROOVE_W / 2, gx + GROOVE_W / 2, GROOVE_Y0, P_D1 + 1, -1, GROOVE_H))
     # screws: clearance hole below the slot floor, counterbore from the underside
     for start, d in _screw_axes():
         p = p.cut(cq.Workplane(obj=cq.Solid.makeCylinder(SCREW_CLR_D / 2, 60, start, d)))
@@ -128,13 +132,8 @@ def plinth():
         p = p.union(boss).cut(cq.Workplane(obj=cq.Solid.makeCylinder(1.05, 2.6, cq.Vector(x, y0 - 0.05,
                                                                                          SENS_WIN_Z),
                                                                      cq.Vector(0, 1, 0))))
-    # sensor lead: passage from the tongue's lead channel down to the underside, then a groove to the sensor pocket
-    p = p.cut(_board_box(s.LEAD_X0 - 0.3, s.LEAD_X1 + 0.3, s.TONGUE_Y0 - 60.0, s.TONGUE_Y0 + 0.5,
-                         s.LEAD_Z0 - 0.3, s.LEAD_Z1 + 0.3))
-    lf = lead_foot()
-    p = p.cut(_box(-LEAD_GROOVE / 2, lf.x + LEAD_GROOVE / 2, lf.y - LEAD_GROOVE / 2, lf.y + LEAD_GROOVE / 2,
-                   -1, LEAD_GROOVE_H))
-    p = p.cut(_box(-LEAD_GROOVE / 2, LEAD_GROOVE / 2, y0 + sy - 1, lf.y + LEAD_GROOVE / 2, -1, LEAD_GROOVE_H))
+    # sensor lead: turns forward out of the ribbon groove and runs across to the sensor pocket
+    p = p.cut(_box(sx / 2 - 2.0, gx, LEAD_BAND_Y[0], LEAD_BAND_Y[1], -1, LEAD_GROOVE_H))
     # weight pocket + recess for the bottom plate
     x0, x1, wy0, wy1, wz1 = W_POCKET
     p = p.cut(_box(x0, x1, wy0, wy1, -1, wz1))
@@ -147,8 +146,8 @@ def plinth():
 
 
 def lead_foot():
-    """Where the sensor-lead passage meets the underside (desk frame, Z = 0)."""
-    a = to_desk_pt((s.LEAD_XC, s.TONGUE_Y0, (s.LEAD_Z0 + s.LEAD_Z1) / 2))
+    """Where the lead leaves the cable passage on the underside (desk frame, Z = 0)."""
+    a = to_desk_pt((s.LEAD_CX, s.TONGUE_Y0, (s.LEAD_Z0 + s.LEAD_Z1) / 2))
     d = desk_dir((0, -1, 0))
     return a + d * (-a.z / d.z)
 
@@ -158,11 +157,8 @@ def groove_x():
 
 
 def feet():
-    """Four feet: left pair near the corners; right pair just inboard of the cable groove."""
-    gx = groove_x()
-    xr = gx - GROOVE_W / 2 - FOOT_D / 2 - 1.5 if gx > 0 else P_W / 2 - 10
-    xl = -P_W / 2 + 10 if gx > 0 else gx + GROOVE_W / 2 + FOOT_D / 2 + 1.5
-    return [(x, y) for x in (xl, xr) for y in (P_D0 + 9, P_D1 - 10)]
+    """Four feet: left pair near the corners; right pair inboard of the cable groove and the lead band."""
+    return list(FEET)
 
 
 def _plate_screws():
