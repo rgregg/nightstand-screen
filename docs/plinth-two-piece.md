@@ -18,7 +18,7 @@ open to the desk, and a small plate covered only the weight pocket.
 | Rear panel-mount USB-C socket (default) | flange 28 × 8.5 × ~3, overmold 13 wide, 40.5 deep | Flange in a slot behind the back wall; the opening is 37 mm right of centre (seen from the front) | Premier Cable drawing PCM-A-002 |
 | USB-C power cable, flat (`REAR_EXIT = "cable"` only) | ribbon 9 × 1.2; plug head 8 × 12 × 6.5 | Same passage; back along a 10.6 × 3 tunnel and out the back face 39 mm right of centre | `slab.py` (placeholders until the cable arrives) |
 | VEML7700 lead, P4 (GND / 3.3V / IO17 / IO18) | P4 plug about 7 × 8 × 4; lead about 4 × 2.2 | Shares the tongue channel and passage with the ribbon. On the floor it turns forward along a 5 × 3 band into the sensor pocket. | `board.py` (estimates) |
-| VEML7700 breakout (Adafruit 4162 size) | 25.4 × 17.8 × 1.6 | Sensor pocket behind the front wall. A 3 mm window sits 11.9 mm above the desk. | `plinth.py` |
+| VEML7700 breakout (Adafruit layout, Ryan's board) | 16.5 × 16.6 × 1.6 (thickness assumed) | Sensor pocket behind the front wall. A 4 mm window sits 1.5 mm right of centre, 11.3 mm above the desk. | `plinth.py`, see "Light sensor" |
 | Steel ballast | main pocket 78.4 × 46 × 21, front-left pocket 12 × 24 × 9 (about 307 g of shot at 50 % packing) | Both closed by the base | `plinth.py` |
 | Tongue screws | 2 × M3x12 into the tongue's heat-set inserts | From below, through counterbores (reached with the base off) | unchanged |
 | Base screws | 6 × M3x8 countersunk (ISO 10642) + 6 M3 heat-set inserts (hole 4.0 × 6) | Up through the base into the body | new |
@@ -107,6 +107,44 @@ Ruled out:
   flat-cable design best, but I found no listing with published socket-board dimensions.
 - DataPro 1678-0006R (right-angle male, panel female with 4-40 nuts, USB 3.1). Its drawing needs an account.
 
+## Light sensor
+
+Ryan's board has the genuine Adafruit VEML7700 layout, with every part on the top side. Its outline (16.5 × 16.6) is
+measured. The other numbers were scaled from a photo, and all of them are parameters in `plinth.py`.
+
+| Feature | Value | Parameter |
+|---|---|---|
+| Outline W × H | 16.5 × 16.6 (measured) | `SENS_BOARD` |
+| PCB thickness | 1.6 (assumed) | `SENS_BOARD[2]` |
+| Sensing element | 1.5 right of centre (seen from the front), at mid-height | `SENS_ELEM_DX`, `SENS_ELEM_DZ` |
+| Sensor package | clear, about 6.8 × 2.4, upright at the board's centre | — |
+| Tallest top-side part | about 1.5 (regulator, sensor) | `SENS_PART_H` |
+| Header | 5 holes at 2.54 pitch (VIN, 3Vo, GND, SCL, SDA), centred, about 2.2 above the bottom edge | `SENS_HEADER_Z` |
+| Mounting holes | 2 × about 2.5 dia, top corners, centres about 2.5 in from the top and side edges (not used) | `SENS_HOLES` |
+
+How it fits:
+- The board slides up into side guides (1.5 mm deep, 0.3 mm clearance), parts side facing the window, header edge
+  down. Its bottom edge rests on the base, and there is 0.5 mm over its top edge.
+- The front wall is 1.8 mm from the board face (tallest part + 0.3).
+- The window is 4 mm across, centred on the sensing element (1.5 right of the board centre, 11.3 above the desk). A
+  1 mm error in the element's position still leaves it inside the window with 0.5 mm to spare. The check for light
+  from the screen leaking in to the sensor still passes.
+- The lead arrives along the floor band at the bottom of the pocket, level with the header row, and the wires have
+  about 8 mm behind the board to bend.
+- The top-corner holes are not used. Pins or screws through them would run front to back, across the slide-in
+  direction, and no screwdriver reaches into the 12 mm-deep pocket. The guides and the base already hold the board
+  to ±0.3 mm.
+
+Ryan should confirm with calipers:
+1. PCB thickness (assumed 1.6). It sets the guide slot width.
+2. Where the sensing element is, from the board's left edge and bottom edge. Photo estimate: 9.75 from the left, 8.3
+   from the bottom. The window follows `SENS_ELEM_DX` / `SENS_ELEM_DZ`.
+3. Height of the tallest top-side part (regulator or sensor package), photo estimate 1.5. It sets the front gap.
+4. Whether any part or pad lies within 1.8 mm of the left or right edge on the top side, where the guides touch the
+   board.
+5. Header row height above the bottom edge (about 2.2), and that the lead's wires leave the back face from there.
+6. Which way "up" the board goes: header edge at the bottom, as assumed.
+
 ## Slab change
 
 The tongue's channel was a closed 13 × 4.6 tunnel, so the far end of the cable (a plug or socket) could not get
@@ -121,7 +159,8 @@ goes on, and the plinth slot's front wall closes the channel again. The plinth p
 3. With the body upside down, drive the two M3x12 tongue screws.
 4. Drop the socket's flange into its slot, coil the spare cable in the slack bay, and lay the rest in the tunnel (or,
    in cable mode, lay the ribbon in its tunnel and out the rear slot).
-5. Solder the lead to the VEML7700 and slide the board into its guides, chip side to the window.
+5. Solder the lead to the VEML7700's header holes (3.3V to VIN, GND, IO17 to SCL, IO18 to SDA; 3Vo unused). Slide the
+   board into its guides, parts side to the window and header edge down.
 6. Fill the weight pocket.
 7. Screw on the base with the 6 × M3x8 countersunk screws, then stick on the feet.
 
@@ -133,7 +172,8 @@ New checks:
 - The underside is closed except at the screw holes, in both rear-exit modes.
 - The four walls are solid from the desk up to 20 mm, except the sensor window and the rear exit, in both modes.
 - The tongue covers the passage, and the passage passes a USB-C plug head.
-- The sensor board is captured on all sides, with the window on the chip.
+- The sensor board is captured on all sides with 0.3 mm clearance. The window is centred on the sensing element and
+  covers it within ±1 mm. The tallest parts clear the front wall, and there is room behind the board for the wires.
 - Socket: the flange is captured both ways, the opening is on the flat back face, the side wall is at least 2.5 mm,
   the round cable's path is clear, and the slack bay is big enough.
 - Cable mode: the strain-relief teeth overlap the cable path and still leave room for the ribbon, and the flat
@@ -166,8 +206,8 @@ Packing the ballast denser (lead shot, or steel at about 60 %) is the cheapest f
 - Any FDM printer with a 220 × 220 bed or larger. The parts are 108 × 93 × 30 and 102 × 90 × 7.
 - The heat-set insert holes are the same as the tongue's (4.0 × 6, short M3 inserts).
 - Countersunk M3x8 screws (ISO 10642) for the base.
-- The VEML7700 lead is soldered to the pads with no header pins, and the chip is at the board's centre (the window
-  height follows `SENS_CHIP_DZ`).
+- The VEML7700 lead is soldered straight into the header holes, with no header pins. The board's sizes are in
+  "Light sensor" below.
 - The ballast fills its pocket to 50 %. The tip-over check passes, 155 N·mm against 149 N·mm needed for a 2 N tap,
   but the margin is thin.
 - The socket's flange thickness (3.0) and overmold height (8.0) are estimates; the rest is from the drawing.
@@ -179,4 +219,5 @@ Packing the ballast denser (lead shot, or steel at about 60 %) is the cheapest f
 - Socket cable: buy one whose flange matches 28 × 8.5 with 20 mm ears, and whose male end is left/right-angled.
 - The socket sits 37 mm right of centre (2 mm in from the 39 mm Ryan approved) so its flange clears the side wall.
 - The slot floor prints as a 20° tilted bridge (as before). Check that the tongue seats fully on a test print.
-- Real sizes of the flat cable, the P4 plug and the VEML7700 clone (chip position, pad side).
+- Real sizes of the flat cable and the P4 plug.
+- VEML7700 caliper checks, listed under "Light sensor".

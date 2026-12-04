@@ -79,17 +79,26 @@ PORT_TUN_X0 = 30.0                    # port-mode tunnel / slack bay left edge (
 SLACK_Y0 = -6.0                       # slack bay for the round cable's spare length, in front of the overmold
 SLACK_H = 10.0
 
-# light sensor (VEML7700 breakout, Adafruit 4162 size): slides up into side guides behind the window, chip side
-# forward; its bottom edge rests on the base. Lead soldered to the pads (no header pins).
-SENS_BOARD = (25.4, 17.8, 1.6)        # W (X), H (Z), T (Y)
-SENS_CHIP_DZ = 8.9                    # chip centre above the board's bottom edge (placeholder: board centre)
-SENS_GAP = 1.2                        # front wall -> board front face (room for the chip)
+# light sensor: Ryan's Adafruit-layout VEML7700 breakout, outline 16.5 x 16.6 (2026-12-04); the other numbers are
+# scaled from his photo. All parts on the top side, which faces the window. The board slides up into side guides,
+# header edge down, and its bottom edge rests on the base. The two top-corner holes are not used: pins or screws
+# through them run along Y, which fights the slide-in, and a screwdriver can't reach into the 12 mm-deep pocket.
+SENS_BOARD = (16.5, 16.6, 1.6)        # W (X), H (Z), T (Y; assumed 1.6)
+SENS_ELEM_DX = 1.5                    # sensing element: right of the board centre (seen from the front)
+SENS_ELEM_DZ = SENS_BOARD[1] / 2      # ... at mid-height
+SENS_ELEM_TOL = 1.0                   # the window still sees the element if it is off by this much
+SENS_PART_H = 1.5                     # tallest top-side part (regulator, sensor package)
+SENS_HEADER_Z = 2.2                   # 5-hole header row (VIN 3Vo GND SCL SDA, 2.54 pitch) above the bottom edge
+SENS_HOLES = (2.5, 2.5)               # top-corner holes: diameter, centre inset from top and side (not used)
+SENS_CLR = 0.3                        # board -> guide, each side (X) and front/back (Y); 0.5 over its top edge
+SENS_GAP = SENS_PART_H + 0.3          # front wall -> board front face
 SENS_LEDGE = 1.5                      # guide depth each side
 SENS_POCKET_D = 12.0                  # pocket depth (Y) from the front wall: board + wire bend room
-SENS_WIN_D = 3.0
+SENS_WIN_D = 2 * (SENS_ELEM_TOL + 1.0)   # 4.0: element +-1 mm, plus a 1 mm margin
 FRONT_WALL = 1.6
 SENS_Y0 = P_D0 + FRONT_WALL           # front wall inner face
-SENS_WIN_Z = BASE_T + SENS_CHIP_DZ
+SENS_WIN_X = SENS_ELEM_DX
+SENS_WIN_Z = BASE_T + SENS_ELEM_DZ
 SENS_Z1 = BASE_T + SENS_BOARD[1] + 0.5
 
 # ballast (closed by the base): main pocket, plus a front-left pocket under the slot that moves the centre of mass
@@ -240,8 +249,10 @@ def body():
     w, h, t = SENS_BOARD
     p = p.cut(_box(-w / 2 + SENS_LEDGE, w / 2 - SENS_LEDGE, SENS_Y0, SENS_Y0 + SENS_POCKET_D, Z_CAV, SENS_Z1))
     gy = SENS_Y0 + SENS_GAP
-    p = p.cut(_box(-w / 2 - 0.3, w / 2 + 0.3, gy - 0.2, gy + t + 0.2, Z_CAV, SENS_Z1))
-    p = p.cut(_cyl_axis(SENS_WIN_D / 2, FRONT_WALL + 2, cq.Vector(0, P_D0 - 1, SENS_WIN_Z), cq.Vector(0, 1, 0)))
+    c = SENS_CLR
+    p = p.cut(_box(-w / 2 - c, w / 2 + c, gy - c, gy + t + c, Z_CAV, SENS_Z1))
+    p = p.cut(_cyl_axis(SENS_WIN_D / 2, FRONT_WALL + 2, cq.Vector(SENS_WIN_X, P_D0 - 1, SENS_WIN_Z),
+                        cq.Vector(0, 1, 0)))
     # sensor lead: turns forward out of the passage foot and across into the sensor pocket
     p = p.cut(_box(w / 2 - SENS_LEDGE - 2.0, gx, LEAD_BAND_Y[0], LEAD_BAND_Y[1], Z_CAV, BASE_T + LEAD_GROOVE_H))
     # ribbon tunnel back from the passage foot

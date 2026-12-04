@@ -127,7 +127,7 @@ def test_walls_closed(mode_parts):
     for side, v in pts:
         if inside(body, v) or inside(base, v):
             continue
-        if side == "front" and math.hypot(v.x, v.z - pl.SENS_WIN_Z) <= pl.SENS_WIN_D / 2 + 0.1:
+        if side == "front" and math.hypot(v.x - pl.SENS_WIN_X, v.z - pl.SENS_WIN_Z) <= pl.SENS_WIN_D / 2 + 0.1:
             continue
         if side == "back" and mode == "cable" and abs(v.x - gx) <= s.RIBBON_W / 2 + pl.EXIT_CLR + 0.1 and \
                 v.z <= pl.BASE_T + s.RIBBON_T + 0.4 + 0.1:
@@ -162,13 +162,26 @@ def test_sensor_board_captured(asm):
     zm = pl.BASE_T + h / 2
     for sx in (-1, 1):
         x = sx * (w / 2 - 0.6)                                           # the guides hold the board's edges
-        assert inside(body, cq.Vector(x, gy - 0.2 - 0.4, zm))
-        assert inside(body, cq.Vector(x, gy + t + 0.2 + 0.4, zm))
-        assert inside(body, cq.Vector(sx * (w / 2 + 0.3 + 0.4), gy + t / 2, zm))
+        c = pl.SENS_CLR
+        assert inside(body, cq.Vector(x, gy - c - 0.4, zm))
+        assert inside(body, cq.Vector(x, gy + t + c + 0.4, zm))
+        assert inside(body, cq.Vector(sx * (w / 2 + c + 0.4), gy + t / 2, zm))
+        assert not inside(body, cq.Vector(sx * (w / 2 + c - 0.1), gy + t / 2, zm))      # clearance at the edge
     assert inside(base, cq.Vector(0, gy + t / 2, pl.BASE_T - 0.3))      # base under its bottom edge
     assert pl.SENS_Z1 - (pl.BASE_T + h) <= 1.0                          # little room to rattle up
-    # the window looks at the chip
-    assert abs(pl.SENS_WIN_Z - (pl.BASE_T + pl.SENS_CHIP_DZ)) < 1e-6
+    # the window is centred on the sensing element and covers it within +-SENS_ELEM_TOL
+    assert abs(pl.SENS_WIN_Z - (pl.BASE_T + pl.SENS_ELEM_DZ)) < 1e-6
+    assert abs(pl.SENS_WIN_X - pl.SENS_ELEM_DX) < 1e-6
+    assert pl.SENS_WIN_D / 2 >= pl.SENS_ELEM_TOL + 0.5
+    assert abs(pl.SENS_ELEM_DX) + pl.SENS_WIN_D / 2 < w / 2 - pl.SENS_LEDGE      # window inside the open pocket
+    assert pl.SENS_WIN_D / 2 < pl.SENS_ELEM_DZ < h - pl.SENS_WIN_D / 2
+    # the tallest top-side parts clear the front wall; the lead band meets the header row at the bottom edge
+    assert pl.SENS_GAP >= pl.SENS_PART_H + 0.3
+    assert pl.LEAD_GROOVE_H >= pl.SENS_HEADER_Z + 0.5
+    # room behind the board for the wires to bend away from the header
+    assert pl.SENS_POCKET_D - pl.SENS_GAP - t - pl.SENS_CLR >= 6.0
+    # the window is open through the front wall to the chip
+    assert not inside(body, cq.Vector(pl.SENS_WIN_X, pl.P_D0 + pl.FRONT_WALL / 2, pl.SENS_WIN_Z))
 
 
 def test_port_socket(asm):

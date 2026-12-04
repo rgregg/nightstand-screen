@@ -102,6 +102,12 @@ def render_all(out_dir="out"):
     r.render_assembly(plan, COLORS, os.path.join(out_dir, f"plinth_layout{tag}.png"),
                       views=((90, -90, "plan, body cut 2.5 mm above the base"), (40, -120, "3/4")),
                       title="Layout inside the plinth: ribbon (red), lead (yellow), sensor (green), base (blue)")
+    # sensor close-up: the front wall + pocket, with the board in its guides
+    near = a["plinth"].intersect(pl._box(-25, 25, pl.P_D0 - 1, pl.P_D0 + 17, 0, 24))
+    r.render_assembly({"plinth": near, "sensor": pl.sensor_board_box()}, COLORS,
+                      os.path.join(out_dir, f"plinth_sensor{tag}.png"),
+                      views=((10, -90, "front: window on the sensing element"), (-35, -60, "from behind, base off")),
+                      title="Sensor pocket, guides and window")
     pp = print_parts()
     for name in ("nightstand_plinth", "nightstand_plinth_base"):
         r.render(pp[name], os.path.join(out_dir, f"{name}{tag}_print.png"),
