@@ -75,6 +75,7 @@ INSERT_D, INSERT_L = 4.0, 6.0
 INSERT_X = (b.CX - 27.0, b.CX + 27.0)      # >= 2 mm of wall from the channel
 INSERT_Z = (TONGUE_Z0 + TONGUE_Z1) / 2
 TONGUE = (TONGUE_X1 - TONGUE_X0, TONGUE_D, TONGUE_Z1 - TONGUE_Z0)
+TONGUE_CHAN_OPEN = True                     # channel open on the tongue's front face (see back())
 
 
 def _box(x0, x1, y0, y1, z0, z1):
@@ -151,6 +152,10 @@ def back():
                      TONGUE_Z1))
     s = s.union(t)
     s = s.cut(_box(CHAN_X0, CHAN_X1, TONGUE_Y0 - 1, IY0 + 0.5, CHAN_Z0, CHAN_Z1))
+    if TONGUE_CHAN_OPEN:
+        # open the channel through the tongue's front face, so the cables drop in sideways as the back cover goes
+        # on (no plug has to thread through a closed tunnel); the plinth slot's front wall closes it again
+        s = s.cut(_box(CHAN_X0, CHAN_X1, TONGUE_Y0 - 1, TONGUE_Y1, TONGUE_Z0 - 1, CHAN_Z0 + 0.01))
     for x in INSERT_X:
         s = s.cut(cq.Workplane(obj=cq.Solid.makeCylinder(INSERT_D / 2, INSERT_L + 0.01,
                                                          cq.Vector(x, TONGUE_Y0 - 0.01, INSERT_Z),

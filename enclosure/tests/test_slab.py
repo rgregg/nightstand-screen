@@ -98,3 +98,16 @@ def test_p4_plug_and_lead_clear(parts):
     assert overlap(env, parts["back"]) < 0.01
     for x, y in s.BOSSES:
         assert overlap(env, s._cyl(x, y, s.BOSS_D, s.Z_F, s.Z_BI)) < 0.01
+
+
+def test_tongue_channel_open_at_front(parts):
+    # the cables drop into the tongue's channel from its front face as the back cover goes on (no plug threads
+    # through a closed tunnel); the tongue keeps solid either side of it for the inserts
+    y = s.TONGUE_Y0 + s.TONGUE_D / 2
+    xc = (s.CHAN_X0 + s.CHAN_X1) / 2
+    assert s.TONGUE_CHAN_OPEN
+    assert not inside(parts["back"], xc, y, s.TONGUE_Z0 + 0.3)
+    assert not inside(parts["back"], xc, y, s.CHAN_Z1 - 0.3)
+    assert inside(parts["back"], s.CHAN_X0 - 1.0, y, s.TONGUE_Z0 + 0.5)
+    assert inside(parts["back"], s.CHAN_X1 + 1.0, y, s.TONGUE_Z0 + 0.5)
+    assert inside(parts["back"], xc, y, s.CHAN_Z1 + 0.5)            # back of the channel stays closed

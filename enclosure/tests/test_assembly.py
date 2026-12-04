@@ -68,17 +68,40 @@ def test_screws_reach_inserts(asm):
 
 
 def test_cable_path_clear(asm):
-    # ribbon stand-in: plug head + run inside the slab, then down the plinth passage and out the back groove
+    # ribbon stand-in: plug head + run inside the slab, down the plinth passage onto the base, back along the tunnel
     rib = pl.to_desk(s.ribbon_path())
     xc = s.RIB_XC
     down = pl._board_box(xc - s.RIBBON_W / 2, xc + s.RIBBON_W / 2, s.TONGUE_Y0 - 60.0, s.TONGUE_Y0,
                          s.RIB_Z0, s.RIB_Z0 + s.RIBBON_T)
-    down = down.intersect(pl._box(-200, 200, -200, 200, 0.5, 200))
+    down = down.intersect(pl._box(-200, 200, -200, 200, pl.BASE_T + 0.1, 200))
     gx = pl.groove_x()
-    out = pl._box(gx - s.RIBBON_W / 2, gx + s.RIBBON_W / 2, -10.0, pl.P_D1 + 5, 0.5, 0.5 + s.RIBBON_T)
+    z0 = pl.BASE_T + 0.1
+    y_sr0, y_sr1, yc = pl.sr_zone()
+    run = pl._box(gx - s.RIBBON_W / 2, gx + s.RIBBON_W / 2, -10.0, y_sr0 + 1.0, z0, z0 + s.RIBBON_T)
+    # last stretch to the outside, through the slot above the base's tab
+    out = pl._box(gx - s.RIBBON_W / 2, gx + s.RIBBON_W / 2, y_sr1 - 1.0, pl.P_D1 + 5, z0, z0 + s.RIBBON_T)
     for name, part in asm.items():
-        for seg in (rib, down, out):
+        for seg in (rib, down, run, out):
             assert vol(seg, part) < 0.01, name
+
+
+def test_strain_relief_wave(asm):
+    # the ribbon has to weave under the roof tooth and over the base's two teeth: they overlap in height by SR_BITE,
+    # and each gap still passes the ribbon
+    body, base = asm["plinth"], asm["base"]
+    gx = pl.groove_x()
+    _, _, yc = pl.sr_zone()
+    zt = pl.BASE_T + pl.SR_H / 2
+    roof_tooth_bottom = zt - pl.SR_BITE / 2
+    base_tooth_top = zt + pl.SR_BITE / 2
+    assert inside(body, cq.Vector(gx, yc, roof_tooth_bottom + 0.2))
+    assert not inside(body, cq.Vector(gx, yc, roof_tooth_bottom - 0.2))
+    for yt in (yc - pl.SR_PITCH, yc + pl.SR_PITCH):
+        assert inside(base, cq.Vector(gx, yt, base_tooth_top - 0.2))
+        assert not inside(base, cq.Vector(gx, yt, base_tooth_top + 0.2))
+    assert base_tooth_top > roof_tooth_bottom
+    assert roof_tooth_bottom - pl.BASE_T >= s.RIBBON_T + 0.3
+    assert pl.BASE_T + pl.SR_H - base_tooth_top >= s.RIBBON_T + 0.3
 
 
 def test_weight_pocket_closed(asm):
@@ -87,21 +110,22 @@ def test_weight_pocket_closed(asm):
     # solid roof above the pocket and walls around it
     for x in (x0 + 5, (x0 + x1) / 2, x1 - 5):
         assert inside(p, cq.Vector(x, (y0 + y1) / 2, z1 + 0.8))
-    pocket = pl._box(x0, x1, y0, y1, pl.PLATE_T, z1)
+    pocket = pl._box(x0, x1, y0, y1, pl.BASE_T, z1)
     for start, d in pl._screw_axes():
         cb = cq.Workplane(obj=cq.Solid.makeCylinder(pl.CBORE_D / 2 + 1.5, 60,
                                                     start + d * (pl.SCREW_L - pl.BITE), d))
         assert vol(pocket, cb) < 0.01
     gx = pl.groove_x()
-    assert vol(pocket, pl._box(gx - pl.GROOVE_W / 2 - 1.5, gx + pl.GROOVE_W / 2 + 1.5, -40, 40, 0, 10)) < 0.01
+    assert vol(pocket, pl._box(gx - pl.TUN_W / 2 - 1.5, gx + pl.TUN_W / 2 + 1.5, -40, 40, 0, 10)) < 0.01
 
 
 def test_sensor_window_light_tight(asm):
     # straight lines from points on the screen opening to the sensor pocket interior all pass through solid
     parts = list(asm.values())
-    sx, sy, sz = pl.SENS_POCKET
-    y0 = pl.P_D0 + pl.FRONT_WALL
-    targets = [cq.Vector(x, y0 + sy / 2, z) for x in (-sx / 3, 0, sx / 3) for z in (4.0, pl.SENS_WIN_Z, sz - 2)]
+    sx = pl.SENS_BOARD[0] - 2 * pl.SENS_LEDGE
+    y0 = pl.SENS_Y0
+    targets = [cq.Vector(x, y0 + pl.SENS_POCKET_D / 2, z) for x in (-sx / 3, 0, sx / 3)
+               for z in (pl.BASE_T + 1.0, pl.SENS_WIN_Z, pl.SENS_Z1 - 1.0)]
     cx, cy = b.CX, b.CY
     screen = [pl.to_desk_pt((cx + dx, cy + dy, s.Z_F)) for dx in (-50, 0, 50) for dy in (-30, 0, 30)]
     for a in screen:
@@ -124,11 +148,11 @@ def test_center_of_mass_inside_footprint(asm):
         v = part.val()
         return v.Volume() * rho / 1000.0, v.Center()
     items = [mass_and_com(asm["bezel"], 1.27 * 0.4), mass_and_com(asm["back"], 1.27 * 0.4),
-             mass_and_com(asm["plinth"], 1.15 * 0.4), mass_and_com(asm["bottom_plate"], 1.27 * 0.4)]
+             mass_and_com(asm["plinth"], 1.15 * 0.4), mass_and_com(asm["base"], 1.27 * 0.4)]
     items.append((40.0, pl.to_desk_pt((b.CX, b.CY, -2.0))))
     x0, x1, y0, y1, z1 = pl.W_POCKET
-    steel = (x1 - x0) * (y1 - y0) * (z1 - pl.PLATE_T) / 1000.0 * 7.85 * 0.5
-    items.append((steel, cq.Vector((x0 + x1) / 2, (y0 + y1) / 2, (z1 + pl.PLATE_T) / 2)))
+    steel = (x1 - x0) * (y1 - y0) * (z1 - pl.BASE_T) / 1000.0 * 7.85 * 0.5
+    items.append((steel, cq.Vector((x0 + x1) / 2, (y0 + y1) / 2, (z1 + pl.BASE_T) / 2)))
     m = sum(i[0] for i in items)
     com = sum((i[1] * i[0] for i in items), cq.Vector(0, 0, 0)) / m
     assert pl.P_D0 + 10 < com.y < pl.P_D1 - 10, com
@@ -141,26 +165,29 @@ def test_center_of_mass_inside_footprint(asm):
     assert min(xs) + 10 < com.x < max(xs) - 10, com
 
 
-def test_four_feet_clear_of_cavities(asm):
-    p = asm["plinth"]
+def test_four_feet_in_base(asm):
+    base = asm["base"]
     f = pl.feet()
     assert len(f) == 4
     for x, y in f:
-        assert not inside(p, cq.Vector(x, y, pl.FOOT_H / 2))            # recess cut
+        assert not inside(base, cq.Vector(x, y, pl.FOOT_H / 2))            # recess cut
+        assert inside(base, cq.Vector(x, y, pl.FOOT_H + 0.5))               # floor above it
         for dx, dy in ((pl.FOOT_D / 2 + 0.8, 0), (-pl.FOOT_D / 2 - 0.8, 0), (0, pl.FOOT_D / 2 + 0.8),
                        (0, -pl.FOOT_D / 2 - 0.8)):
-            assert inside(p, cq.Vector(x + dx, y + dy, pl.FOOT_H / 2)), (x, y, dx, dy)   # solid rim around it
+            assert inside(base, cq.Vector(x + dx, y + dy, pl.FOOT_H / 2)), (x, y, dx, dy)   # solid rim around it
 
 
 def test_sensor_lead_path_clear(asm):
     # lead stand-in from the P4 plug down through the tongue and plinth passage, then along the groove to the pocket
     plug = pl.to_desk(s.p4_plug())
     down = pl._board_box(s.LEAD_CX - 1.5, s.LEAD_CX + 1.5, s.TONGUE_Y0 - 60.0, s.TONGUE_Y0,
-                         s.LEAD_Z0 + 0.3, s.LEAD_Z1 - 0.3).intersect(pl._box(-200, 200, -200, 200, 0.6, 200))
+                         s.LEAD_Z0 + 0.3, s.LEAD_Z1 - 0.3).intersect(pl._box(-200, 200, -200, 200,
+                                                                                pl.BASE_T + 0.6, 200))
     lf = pl.lead_foot()
     by = sum(pl.LEAD_BAND_Y) / 2
-    run1 = pl._box(lf.x - 1.5, lf.x + 1.5, by - 1.5, lf.y + 1.5, 0.3, 2.5)          # forward along the groove
-    run2 = pl._box(pl.SENS_POCKET[0] / 2 - 1.0, lf.x + 1.5, by - 1.5, by + 1.5, 0.3, 2.5)                   # across into the pocket
+    z0, z1 = pl.BASE_T + 0.3, pl.BASE_T + 2.5
+    run1 = pl._box(lf.x - 1.5, lf.x + 1.5, by - 1.5, lf.y + 1.5, z0, z1)                     # forward to the band
+    run2 = pl._box(pl.SENS_BOARD[0] / 2 - 4.0, lf.x + 1.5, by - 1.5, by + 1.5, z0, z1)       # across into the pocket
     for name, part in asm.items():
         for seg in (plug, down, run1, run2):
             assert vol(seg, part) < 0.01, name
