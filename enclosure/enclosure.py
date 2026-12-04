@@ -1,4 +1,5 @@
-"""Build every part, place them in the desk frame, run the checks (--check), export STLs, render PNGs (--render)."""
+"""Build every part, place them in the desk frame, run the checks (--check), export STLs, render PNGs (--render).
+--cable builds the plinth's continuous-flat-cable variant instead of the default panel-mount socket."""
 import os
 import sys
 
@@ -36,7 +37,7 @@ def print_parts():
 
 def export(out_dir="out"):
     os.makedirs(out_dir, exist_ok=True)
-    tag = "" if pl.REAR_EXIT == "cable" else "_port"
+    tag = "" if pl.REAR_EXIT == "port" else "_cable"
     for name, part in print_parts().items():
         if tag and not name.startswith("nightstand_plinth"):
             continue                                    # the slab doesn't change with the rear exit
@@ -58,8 +59,9 @@ def cables():
         out = pl._box(gx - s.RIBBON_W / 2, gx + s.RIBBON_W / 2, pl.TUN_Y0 + 6, y0, z, z + s.RIBBON_T).union(
             pl._box(gx - s.RIBBON_W / 2, gx + s.RIBBON_W / 2, y1, pl.P_D1 + 6, z, z + s.RIBBON_T))
     else:
-        out = pl._box(gx - s.RIBBON_W / 2, gx + s.RIBBON_W / 2, pl.TUN_Y0 + 6,
-                      pl.P_D1 - pl.PORT_WALL - pl.PORT_L - 0.5, z, z + s.RIBBON_T)
+        # the socket's round cable, from the passage foot back to the overmold (spare length coils in the slack bay)
+        r = pl.PORT_CABLE_D / 2
+        out = pl._box(pl.PORT_X - r, pl.PORT_X + r, pl.TUN_Y0 + 6, pl.port_y0(), pl.BASE_T, pl.BASE_T + 2 * r)
     lf = pl.lead_foot()
     by = sum(pl.LEAD_BAND_Y) / 2
     lead = pl._box(pl.SENS_BOARD[0] / 2 - 4, lf.x + 1.5, by - 1.5, by + 1.5, z, z + 2.0)
@@ -73,7 +75,7 @@ def render_all(out_dir="out"):
     import render as r
     os.makedirs(out_dir, exist_ok=True)
     a = assembly()
-    tag = "" if pl.REAR_EXIT == "cable" else "_port"
+    tag = "" if pl.REAR_EXIT == "port" else "_cable"
     r.render_assembly(a, COLORS, os.path.join(out_dir, f"plinth_assembled{tag}.png"),
                       views=((20, -115, "front 3/4"), (25, 60, "back 3/4"), (-55, -60, "underside")),
                       title="Nightstand: slab on the two-piece plinth")
@@ -85,9 +87,9 @@ def render_all(out_dir="out"):
                       views=((15, -115, "exploded, front 3/4"), (-30, -60, "exploded, from below")),
                       title="Exploded: slab lifts off the tongue slot, base drops from the body (sensor, lead shown)")
     # cutaways: plinth body only, sliced so the cable runs show
-    gx = pl.groove_x()
+    cx = pl.PORT_X if pl.REAR_EXIT == "port" else pl.groove_x()
     cab = cables()
-    keep_x = pl._box(-200, gx, -200, 200, -200, 200)
+    keep_x = pl._box(-200, cx, -200, 200, -200, 200)
     cut = {"plinth": a["plinth"].intersect(keep_x), "base": a["base"].intersect(keep_x)}
     cut.update({k: v.intersect(keep_x) for k, v in cab.items() if v.intersect(keep_x).solids().size()})
     keep_z = pl._box(-200, 200, -200, 200, -200, pl.BASE_T + 2.5)
@@ -113,8 +115,8 @@ if __name__ == "__main__":
         rc = pytest.main(["-q", os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests")])
         print("all checks passed" if rc == 0 else "CHECKS FAILED")
         sys.exit(rc)
-    if "--port" in sys.argv:
-        pl.REAR_EXIT = "port"
+    if "--cable" in sys.argv:
+        pl.REAR_EXIT = "cable"
     args = [x for x in sys.argv[1:] if not x.startswith("--")]
     out = args[0] if args else "out"
     if "--render" in sys.argv:

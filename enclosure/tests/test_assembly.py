@@ -18,6 +18,16 @@ def asm():
     return e.assembly()
 
 
+@pytest.fixture(scope="module")
+def cable_asm():
+    prev = pl.REAR_EXIT
+    pl.REAR_EXIT = "cable"
+    try:
+        yield e.assembly()
+    finally:
+        pl.REAR_EXIT = prev
+
+
 def vol(a, c):
     i = a.intersect(c)
     return i.val().Volume() if i.solids().size() else 0.0
@@ -67,7 +77,8 @@ def test_screws_reach_inserts(asm):
         assert pl.BITE >= 5.0 and pl.SCREW_L <= 12.0
 
 
-def test_cable_path_clear(asm):
+def test_cable_path_clear(cable_asm):
+    asm = cable_asm
     # ribbon stand-in: plug head + run inside the slab, down the plinth passage onto the base, back along the tunnel
     rib = pl.to_desk(s.ribbon_path())
     xc = s.RIB_XC
@@ -85,7 +96,8 @@ def test_cable_path_clear(asm):
             assert vol(seg, part) < 0.01, name
 
 
-def test_strain_relief_wave(asm):
+def test_strain_relief_wave(cable_asm):
+    asm = cable_asm
     # the ribbon has to weave under the roof tooth and over the base's two teeth: they overlap in height by SR_BITE,
     # and each gap still passes the ribbon
     body, base = asm["plinth"], asm["base"]
@@ -104,6 +116,24 @@ def test_strain_relief_wave(asm):
     assert pl.BASE_T + pl.SR_H - base_tooth_top >= s.RIBBON_T + 0.3
 
 
+def test_port_cable_path_clear(asm):
+    # the socket's round cable: down the passage onto the base, back along the tunnel to the overmold
+    r = pl.PORT_CABLE_D / 2
+    xc = (s.CHAN_X0 + s.CHAN_X1) / 2
+    zc = (s.TONGUE_Z0 + s.TONGUE_Z1) / 2
+    down = pl._board_box(xc - r, xc + r, s.TONGUE_Y0 - 60.0, s.TONGUE_Y0 - 0.5, zc - r, zc + r)
+    down = down.intersect(pl._box(-200, 200, -200, 200, pl.BASE_T + 0.1, 200))
+    run = pl._box(pl.PORT_X - r, pl.PORT_X + r, pl.TUN_Y0 + 6, pl.port_y0(), pl.BASE_T + 0.1,
+                  pl.BASE_T + 2 * r + 0.1)
+    for name, part in asm.items():
+        for seg in (down, run):
+            assert vol(seg, part) < 0.01, name
+    # the slack bay holds about 10 cm of spare cable (three passes along its length)
+    bay_len = pl.port_y0() - pl.SLACK_Y0
+    bay_w = pl.groove_x() + pl.TUN_W / 2 - pl.PORT_TUN_X0
+    assert 3 * bay_len >= 60 and bay_w >= 2 * pl.PORT_CABLE_D + 2 and pl.SLACK_H >= 2 * pl.PORT_CABLE_D
+
+
 def test_weight_pocket_closed(asm):
     p = asm["plinth"]
     x0, x1, y0, y1, z1 = pl.W_POCKET
@@ -117,6 +147,18 @@ def test_weight_pocket_closed(asm):
         assert vol(pocket, cb) < 0.01
     gx = pl.groove_x()
     assert vol(pocket, pl._box(gx - pl.TUN_W / 2 - 1.5, gx + pl.TUN_W / 2 + 1.5, -40, 40, 0, 10)) < 0.01
+    assert pl.PORT_TUN_X0 - x1 >= 1.5
+    # front pocket: solid roof (the slot is above it) and clear of the tongue-screw counterbores and the sensor
+    fx0, fx1, fy0, fy1, fz1 = pl.W_FRONT
+    for x in (fx0 + 1, fx1 - 1):
+        for y in (fy0 + 1, fy1 - 1):
+            assert inside(p, cq.Vector(x, y, fz1 + 1.5)), (x, y)
+    front = pl._box(fx0, fx1, fy0, fy1, pl.BASE_T, fz1)
+    for start, d in pl._screw_axes():
+        cb = cq.Workplane(obj=cq.Solid.makeCylinder(pl.CBORE_D / 2 + 1.5, 60,
+                                                    start + d * (pl.SCREW_L - pl.BITE), d))
+        assert vol(front, cb) < 0.01
+    assert fx1 < -pl.SENS_BOARD[0] / 2 - 2.0
 
 
 def test_sensor_window_light_tight(asm):
@@ -151,6 +193,9 @@ def test_center_of_mass_inside_footprint(asm):
              mass_and_com(asm["plinth"], 1.15 * 0.4), mass_and_com(asm["base"], 1.27 * 0.4)]
     items.append((40.0, pl.to_desk_pt((b.CX, b.CY, -2.0))))
     x0, x1, y0, y1, z1 = pl.W_POCKET
+    steel = (x1 - x0) * (y1 - y0) * (z1 - pl.BASE_T) / 1000.0 * 7.85 * 0.5
+    items.append((steel, cq.Vector((x0 + x1) / 2, (y0 + y1) / 2, (z1 + pl.BASE_T) / 2)))
+    x0, x1, y0, y1, z1 = pl.W_FRONT
     steel = (x1 - x0) * (y1 - y0) * (z1 - pl.BASE_T) / 1000.0 * 7.85 * 0.5
     items.append((steel, cq.Vector((x0 + x1) / 2, (y0 + y1) / 2, (z1 + pl.BASE_T) / 2)))
     m = sum(i[0] for i in items)

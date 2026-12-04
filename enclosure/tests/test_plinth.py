@@ -17,12 +17,12 @@ def asm():
     return e.assembly()
 
 
-@pytest.fixture(scope="module")
-def port_parts():
+@pytest.fixture(scope="module", params=["port", "cable"])
+def mode_parts(request):
     prev = pl.REAR_EXIT
-    pl.REAR_EXIT = "port"
+    pl.REAR_EXIT = request.param
     try:
-        yield pl.build()
+        yield request.param, pl.build()
     finally:
         pl.REAR_EXIT = prev
 
@@ -75,10 +75,11 @@ def test_base_screws(asm):
             assert math.hypot(fx - x, fy - y) >= pl.FOOT_D / 2 + pl.BS_CSK_D / 2 + 0.5
 
 
-def test_underside_closed(asm):
+def test_underside_closed(mode_parts):
     # 0.5 mm below the base top (above the foot recesses and countersinks), the whole footprint is body or base,
     # except the screw holes (filled by the screws)
-    body, base = asm["plinth"], asm["base"]
+    _, parts = mode_parts
+    body, base = parts["plinth"], parts["base"]
     z = pl.BASE_T - 0.5
     bad = []
     for i in range(0, 35):
@@ -103,10 +104,12 @@ def test_underside_closed(asm):
     assert not bad, bad
 
 
-def test_walls_closed(asm):
+def test_walls_closed(mode_parts):
     # 0.4 mm inside each outer wall, from the desk up to below the slab's notch, everything is solid except the
-    # sensor window and the rear cable exit
-    body, base = asm["plinth"], asm["base"]
+    # sensor window and the rear exit
+    mode, parts = mode_parts
+    body, base = parts["plinth"], parts["base"]
+    zc = pl.BASE_T + pl.PORT_FLANGE[1] / 2
     gx = pl.groove_x()
     z_top = 20.0
     pts = []
@@ -126,8 +129,11 @@ def test_walls_closed(asm):
             continue
         if side == "front" and math.hypot(v.x, v.z - pl.SENS_WIN_Z) <= pl.SENS_WIN_D / 2 + 0.1:
             continue
-        if side == "back" and abs(v.x - gx) <= s.RIBBON_W / 2 + pl.EXIT_CLR + 0.1 and \
+        if side == "back" and mode == "cable" and abs(v.x - gx) <= s.RIBBON_W / 2 + pl.EXIT_CLR + 0.1 and \
                 v.z <= pl.BASE_T + s.RIBBON_T + 0.4 + 0.1:
+            continue
+        if side == "back" and mode == "port" and abs(v.x - pl.PORT_X) <= pl.PORT_OPEN[0] / 2 + 0.1 and \
+                abs(v.z - zc) <= pl.PORT_OPEN[1] / 2 + 0.1:
             continue
         if abs(v.z - pl.BASE_T) < 0.6 and (abs(abs(v.x) - (pl.P_W / 2 - pl.RIM)) < 0.6 or
                                           min(abs(v.y - pl.P_D0 - pl.RIM), abs(v.y - pl.P_D1 + pl.RIM)) < 0.6):
@@ -165,27 +171,37 @@ def test_sensor_board_captured(asm):
     assert abs(pl.SENS_WIN_Z - (pl.BASE_T + pl.SENS_CHIP_DZ)) < 1e-6
 
 
-def test_port_mode(port_parts):
-    body, base = port_parts["plinth"], port_parts["base"]
-    prev = pl.REAR_EXIT
-    pl.REAR_EXIT = "port"
-    try:
-        port = pl.port_box()
-    finally:
-        pl.REAR_EXIT = prev
+def test_port_socket(asm):
+    # the default build is the panel-mount socket
+    with open(pl.__file__) as f:
+        assert 'REAR_EXIT = "port"' in f.read()
+    body, base = asm["plinth"], asm["base"]
+    port = pl.port_box()
     assert vol(port, body) < 0.01 and vol(port, base) < 0.01
-    gx = pl.groove_x()
+    fw, fh, ft = pl.PORT_FLANGE
+    bw, bh, bl = pl.PORT_BODY
+    zc = pl.BASE_T + fh / 2
     y1 = pl.P_D1 - pl.PORT_WALL
-    zc = pl.BASE_T + pl.PORT_T / 2
-    # receptacle face flush with the back face; the body shoulders on the wall (pull) and on the tunnel end (push)
-    assert port.val().BoundingBox().ymax == pytest.approx(pl.P_D1, abs=0.01)
-    assert inside(body, cq.Vector(gx + pl.PORT_W / 2 - 0.5, y1 + pl.PORT_WALL / 2, zc))
-    assert inside(body, cq.Vector(gx + pl.PORT_W / 2 - 0.5, y1 - pl.PORT_L - pl.PORT_CLR - 0.5, zc))
-    assert pl.TUN_W < pl.PORT_W - 1.0
-    # base screws clear of the pocket
+    # the flange is held both ways in Y: back wall in front of it, slot wall behind it (outside the overmold)
+    for x in (pl.PORT_X - fw / 2 + 1.0, pl.PORT_X + fw / 2 - 1.0):
+        assert inside(body, cq.Vector(x, y1 + 0.3, zc + fh / 2 - 0.5))           # wall in front
+        assert inside(body, cq.Vector(x, y1 - ft - pl.PORT_CLR - 0.5, zc))       # slot wall behind
+    assert inside(body, cq.Vector(pl.PORT_X, y1 - 1.0, zc + fh / 2 + pl.PORT_CLR + 0.5))   # roof over the slot
+    assert inside(body, cq.Vector(pl.PORT_X, y1 - 0.5, pl.BASE_T - 0.3))                    # rim under the front
+    assert inside(base, cq.Vector(pl.PORT_X, y1 - ft + 0.3, pl.BASE_T - 0.3))               # base under the back
+    # the plug's overmold fits the opening and the socket face sits right behind it
+    assert pl.PORT_OPEN[0] >= 12.5 and pl.PORT_OPEN[1] >= 7.0
+    assert not inside(body, cq.Vector(pl.PORT_X, pl.P_D1 - 0.3, zc))
+    assert pl.PORT_WALL <= 2.0
+    # the opening sits on flat back face (clear of the base seam and the top fillet)
+    assert zc - pl.PORT_OPEN[1] / 2 >= pl.BASE_T + 0.5
+    assert zc + fh / 2 + pl.PORT_CLR <= pl.P_H - pl.P_R - 1.0
+    # flange keeps >= 2.5 mm of side wall; base inserts clear of the slot and overmold pocket
+    assert pl.P_W / 2 - (pl.PORT_X + fw / 2 + pl.PORT_CLR) >= 2.5
     for x, y in pl.BASE_SCREWS:
         r = pl.BS_INSERT_D / 2 + pl.INSERT_WALL
-        assert not (abs(x - gx) < pl.PORT_W / 2 + r and y > y1 - pl.PORT_L - r), (x, y)
+        assert not (abs(x - pl.PORT_X) < fw / 2 + r and y > y1 - ft - r), (x, y)
+        assert not (abs(x - pl.PORT_X) < bw / 2 + r and y > pl.port_y0() - r), (x, y)
 
 
 def test_print_orientation():

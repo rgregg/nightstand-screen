@@ -1,6 +1,7 @@
 # Two-piece plinth
 
-Status: prototype for Ryan's review (2026-12-03). CAD is in `enclosure/plinth.py`; the checks are in
+Status: prototype for Ryan's review (2026-12-03). Ryan chose the rear panel-mount USB-C socket, and it is now the
+default. CAD is in `enclosure/plinth.py`; the checks are in
 `enclosure/tests/` and run with `python enclosure.py --check`.
 
 ## Goal
@@ -13,14 +14,15 @@ open to the desk, and a small plate covered only the weight pocket.
 
 | Item | Size (mm) | Where it enters and leaves | Source |
 |---|---|---|---|
-| USB-C power cable, flat, right-angle plug at the board | ribbon 9 × 1.2; plug head 8 × 12 × 6.5 | Comes down the tongue channel (13 × 4.6), then the plinth passage (13.6 × 12.4) to the floor. It runs back along a tunnel (10.6 × 3) and leaves the back face 39 mm right of centre (seen from the front). | `slab.py` (placeholders until the cable arrives) |
+| USB-C cable from the board to the rear socket (default) | round, 4.5 OD; right-angle plug at the board | Comes down the tongue channel (13 × 4.6), then the plinth passage (13.6 × 12.4) to the floor. It runs back along a tunnel, with a slack bay for spare length, to the socket's overmold. | socket drawing below |
+| Rear panel-mount USB-C socket (default) | flange 28 × 8.5 × ~3, overmold 13 wide, 40.5 deep | Flange in a slot behind the back wall; the opening is 37 mm right of centre (seen from the front) | Premier Cable drawing PCM-A-002 |
+| USB-C power cable, flat (`REAR_EXIT = "cable"` only) | ribbon 9 × 1.2; plug head 8 × 12 × 6.5 | Same passage; back along a 10.6 × 3 tunnel and out the back face 39 mm right of centre | `slab.py` (placeholders until the cable arrives) |
 | VEML7700 lead, P4 (GND / 3.3V / IO17 / IO18) | P4 plug about 7 × 8 × 4; lead about 4 × 2.2 | Shares the tongue channel and passage with the ribbon. On the floor it turns forward along a 5 × 3 band into the sensor pocket. | `board.py` (estimates) |
 | VEML7700 breakout (Adafruit 4162 size) | 25.4 × 17.8 × 1.6 | Sensor pocket behind the front wall. A 3 mm window sits 11.9 mm above the desk. | `plinth.py` |
-| Steel ballast | pocket 75 × 44 × 21 (about 270 g of shot at 50 % packing) | Weight pocket, closed by the base | `plinth.py` |
+| Steel ballast | main pocket 78.4 × 46 × 21, front-left pocket 12 × 24 × 9 (about 307 g of shot at 50 % packing) | Both closed by the base | `plinth.py` |
 | Tongue screws | 2 × M3x12 into the tongue's heat-set inserts | From below, through counterbores (reached with the base off) | unchanged |
 | Base screws | 6 × M3x8 countersunk (ISO 10642) + 6 M3 heat-set inserts (hole 4.0 × 6) | Up through the base into the body | new |
 | Feet | 4 × 10 mm stick-on bumpers | Recesses 1 mm deep in the base | moved |
-| Panel-mount USB-C socket (only in `REAR_EXIT = "port"`) | body about 12.5 × 6.5 × 16; receptacle 8.94 × 3.26 | Pocket at the back wall, face flush with it | placeholder |
 
 The board, its USB-C plug and the P4 plug all stay inside the slab, as before.
 
@@ -58,16 +60,52 @@ ballast. It slides up into a five-sided sleeve and is screwed from below.
 
 ## Rear exit (`REAR_EXIT`)
 
-- `"cable"` (default; the hardware the slab is already drawn for): the continuous flat cable leaves through a 10 ×
-  1.6 slot in the back rim. The slot is open to the underside, so the far plug never has to thread through it, and a
-  tab on the base closes it under the cable. The strain-relief wave is just inside it.
-- `"port"`: a panel-mount USB-C socket captured in a pocket. Its receptacle fills a stadium opening, flush with a
-  1.2 mm back wall. It shoulders on the wall when a plug is pulled out and on the tunnel's end when one is pushed
-  in, and the base holds it from below. Any wall cable plugs in, and the board can be reflashed from the back. It
-  needs an internal cable (right-angle C male to panel C female, flat), and its sizes are placeholders.
+- `"port"` (default, Ryan's choice): a panel-mount USB-C socket at the back.
+- `"cable"` (alternative): the continuous flat cable leaves through a 10 × 1.6 slot in the back rim. The slot is open
+  to the underside, so the far plug never has to thread through it, and a tab on the base closes it under the cable.
+  A strain-relief wave sits just inside it. Build it with `python enclosure.py --cable` (files get a `_cable` suffix).
 
-`python enclosure.py --port` and `python enclosure.py --render --port` build the port variant (files get a
-`_port` suffix).
+### The socket
+
+The pocket is sized to the eared USB-C socket overmold that Premier Cable makes and Adafruit sells on its panel-mount
+cables 4053 (USB-C socket to USB-A plug) and 4056 (USB-C socket to Micro-B plug). Its drawing, PCM-A-002, is the only
+published drawing I found for an eared USB-C socket:
+<https://cdn-shop.adafruit.com/product-files/4053/4053_PCM-A-002_TYPE_C_F-USB_A_M_30cm_SCREW.pdf>.
+
+| Dimension | Drawing | Model (`plinth.py`) |
+|---|---|---|
+| Flange (ear plate) | 28 × 8.5, M3 ears 20 mm apart | `PORT_FLANGE` 28 × 8.5 × 3.0 (thickness not on the drawing: estimate) |
+| Overmold behind the flange | 13 wide, 40.5 from the flange face to the boot end | `PORT_BODY` 13 × 8.0 (height estimate) × 37.5 |
+| Cable | OD 4.5 | `PORT_CABLE_D` 4.5 |
+| Clearance | | 0.3 a side (`PORT_CLR`) |
+
+How it mounts:
+- The ears lie horizontal, and the flange drops into a slot just behind a 1.6 mm back wall, open to the underside.
+  The wall holds it against a pull and the slot's back wall against a push; the rim and base hold it from below. The
+  two supplied M3 screws are left out, so no screw heads show on the back.
+- The opening in the back wall is a 12.8 × 7.2 stadium, not just the receptacle. A plug's overmold goes into it, so the
+  plug mates fully whatever the wall thickness.
+- The opening sits on the flat part of the back face, 7.25 mm above the desk. The centre is 37 mm right of centre:
+  2 mm left of the passage line, so the 28 mm flange keeps 3.7 mm of side wall.
+- The round cable leaves the overmold's front end and runs forward in a 4.5 mm-tall tunnel to the passage foot. A
+  14.4 × 22 × 10 slack bay between them takes about 10 cm of spare length.
+
+Buying it:
+- The socket must be this eared molding with a USB-C male on the other end, and that male must be left/right-angled
+  (it bends along the board edge, in the board's plane, not up or down). Adafruit sells this molding only with USB-A
+  and Micro-B plugs. Search for "USB-C female screw panel mount to left/right angle USB-C male extension, 30 cm", and
+  check the listing's flange against 28 × 8.5 with 20 mm ears before ordering. If the flange differs, change
+  `PORT_FLANGE` / `PORT_BODY`.
+- Shortest length that reaches: about 20 cm board to socket, so 30 cm leaves about 10 cm for the slack bay.
+- Measure on arrival and update the model: flange thickness, overmold height, and the right-angle plug's size at the
+  board.
+
+Ruled out:
+- Adafruit 4261, a round USB-C jack-to-jack adapter. Its 28 mm round flange and 20.5 mm thread don't fit a 30 mm back
+  face with a 3.5 mm top fillet.
+- Flat FPC USB-C extension kits (flat ribbon, 90° male, small screw-mounted socket board). They match the slab's
+  flat-cable design best, but I found no listing with published socket-board dimensions.
+- DataPro 1678-0006R (right-angle male, panel female with 4-40 nuts, USB 3.1). Its drawing needs an account.
 
 ## Slab change
 
@@ -81,26 +119,47 @@ goes on, and the plinth slot's front wall closes the channel again. The plinth p
 1. Lay the ribbon and lead in the slab and close the back cover. The cables drop into the open tongue channel.
 2. Feed the cable ends down the plinth passage and set the tongue in the slot.
 3. With the body upside down, drive the two M3x12 tongue screws.
-4. Lay the ribbon in its tunnel and out the rear slot, or plug it into the socket.
+4. Drop the socket's flange into its slot, coil the spare cable in the slack bay, and lay the rest in the tunnel (or,
+   in cable mode, lay the ribbon in its tunnel and out the rear slot).
 5. Solder the lead to the VEML7700 and slide the board into its guides, chip side to the window.
 6. Fill the weight pocket.
 7. Screw on the base with the 6 × M3x8 countersunk screws, then stick on the feet.
 
-## Checks (all in `enclosure/tests/`, 37 pass)
+## Checks (all in `enclosure/tests/`, 40 pass)
 
 New checks:
 - The base sits flush in the rebate with 0.2 mm clearance.
 - Each base insert has at least 1.5 mm of solid around it, and each countersink is flush.
-- The underside is closed except at the screw holes.
-- The four walls are solid from the desk up to 20 mm, except the sensor window and the rear exit.
+- The underside is closed except at the screw holes, in both rear-exit modes.
+- The four walls are solid from the desk up to 20 mm, except the sensor window and the rear exit, in both modes.
 - The tongue covers the passage, and the passage passes a USB-C plug head.
 - The sensor board is captured on all sides, with the window on the chip.
-- The strain-relief teeth overlap the cable path and still leave room for the ribbon.
-- The port variant's socket is captured both ways.
+- Socket: the flange is captured both ways, the opening is on the flat back face, the side wall is at least 2.5 mm,
+  the round cable's path is clear, and the slack bay is big enough.
+- Cable mode: the strain-relief teeth overlap the cable path and still leave room for the ribbon, and the flat
+  cable's path is clear.
+- Both ballast pockets have solid roofs and clear the tongue-screw counterbores.
 - Both printed pieces sit flat on the bed and fit a 220 × 220 bed.
 
-Kept and updated: the cable and lead paths are clear, the sensor window is light-tight, the tip check, and the feet
-check.
+Kept and updated: the sensor window is light-tight, the tip check, and the feet check.
+
+## Tip-over margin
+
+The design must not tip backward over the rear feet under a 2 N tap at the screen centre (74.6 mm up). To widen the
+margin without changing the outside:
+- The main ballast pocket grew to the side wall (x0 −47 → −50.4) and rearward (y1 42 → 44).
+- A front-left pocket was added under the slot, which moves mass forward, away from the pivot.
+
+| | Before | Now |
+|---|---|---|
+| Total mass (with ballast at 50 % packing) | 436 g | 464 g |
+| Ballast | 272 g | 307 g |
+| Centre of mass (Y) | 15.7 mm | 15.8 mm |
+| Restoring moment about the rear feet | 155 N·mm | 165 N·mm |
+| Tap moment (2 N) | 149 N·mm | 149 N·mm |
+| Largest tap it survives | 2.08 N | 2.21 N |
+
+Packing the ballast denser (lead shot, or steel at about 60 %) is the cheapest further gain.
 
 ## Assumptions
 
@@ -111,12 +170,13 @@ check.
   height follows `SENS_CHIP_DZ`).
 - The ballast fills its pocket to 50 %. The tip-over check passes, 155 N·mm against 149 N·mm needed for a 2 N tap,
   but the margin is thin.
-- The port variant's socket sizes are placeholders.
+- The socket's flange thickness (3.0) and overmold height (8.0) are estimates; the rest is from the drawing.
+- The round 4.5 mm socket cable fits the slab's tongue channel (4.6) and side bay, but the slab is still modelled for
+  the flat cable. Check the right-angle plug's overmold against the 11 mm side bay when the cable arrives.
 
 ## Open questions for Ryan
 
-- Which cable: a continuous flat cable (default), or an internal cable to a rear socket (`--port`)? What is on the
-  far end? A USB-A plug won't pass the passage.
-- Is the exit 39 mm right of centre at the back OK, or should the tunnel jog to the centre?
+- Socket cable: buy one whose flange matches 28 × 8.5 with 20 mm ears, and whose male end is left/right-angled.
+- The socket sits 37 mm right of centre (2 mm in from the 39 mm Ryan approved) so its flange clears the side wall.
 - The slot floor prints as a 20° tilted bridge (as before). Check that the tongue seats fully on a test print.
 - Real sizes of the flat cable, the P4 plug and the VEML7700 clone (chip position, pad side).

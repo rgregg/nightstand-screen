@@ -13,8 +13,9 @@ Two pieces, so every cable and part is enclosed:
   in the body. The seam is on the underside only. Feet sit in the base.
 
 Inside, the ribbon (USB-C power) and the light-sensor lead come down one passage from the slot floor. The ribbon runs
-back in a tunnel to the back face: either straight out through a slot with a strain-relief wave (REAR_EXIT "cable",
-for a continuous flat cable), or to a panel-mount USB-C socket captured in a pocket (REAR_EXIT "port"). The lead turns
+back in a tunnel to the back face: by default to an eared panel-mount USB-C socket whose flange is captured in a slot
+behind the back wall (REAR_EXIT "port"), or straight out through a slot with a strain-relief wave (REAR_EXIT "cable",
+for a continuous flat cable). The lead turns
 forward to the sensor pocket, where the VEML7700 board slides into guides behind the window and the base holds it.
 """
 import math
@@ -58,16 +59,25 @@ TUN_Y0 = LEAD_BAND_Y[0]               # the ribbon tunnel starts here so the lea
 Z_CAV = BASE_T - 0.01                 # cavities start at the base's top face, so none breaks through the rim
 
 # rear exit
-REAR_EXIT = "cable"                   # "cable": continuous flat cable out a slot; "port": panel-mount USB-C socket
+REAR_EXIT = "port"                    # "port": panel-mount USB-C socket (default); "cable": continuous flat cable
 EXIT_CLR = 0.5                        # cable slot: ribbon + this a side; height ribbon + 0.4
 SR_LEN, SR_H, SR_BITE, SR_PITCH, SR_TOOTH = 24.0, 6.0, 1.5, 7.0, 3.0   # strain relief wave (cable mode)
-# panel-mount USB-C socket (port mode). Placeholder sizes until the part is chosen: an overmolded female body with
-# the receptacle shell sticking out of its face; the body shoulders on the back wall's inside and its back end stops
-# on the tunnel's shoulders, the base holds it from below.
-PORT_W, PORT_T, PORT_L = 12.5, 6.5, 16.0
-RECEPT_W, RECEPT_H = 8.94, 3.26
-PORT_WALL = 1.2                       # back wall at the socket = how far the receptacle shell sticks out
-PORT_CLR = 0.2
+# panel-mount USB-C socket (port mode): the Premier Cable eared Type-C socket overmold that Adafruit sells as 4053 /
+# 4056 (drawing PCM-A-002): flange 28 x 8.5 with M3 ears 20 mm apart, overmold 13 wide, 40.5 from the flange face to
+# the end of the cable boot, cable OD 4.5. Ears horizontal; the flange drops into a slot behind the back wall (the two
+# supplied screws are left out) and the base holds it from below. Flange thickness and overmold height are not on the
+# drawing: estimates, measure on arrival.
+PORT_X = 37.0                         # socket centre: 2 mm left of the passage, so the flange clears the wall
+PORT_FLANGE = (28.0, 8.5, 3.0)        # W (X), H (Z), T (Y; estimate)
+PORT_EAR_DX = 20.0
+PORT_BODY = (13.0, 8.0, 40.5 - 3.0)   # overmold + boot behind the flange: W (X), H (Z; estimate), L (Y)
+PORT_CABLE_D = 4.5
+PORT_OPEN = (12.8, 7.2)               # back-wall opening: lets a plug's overmold in so it mates fully
+PORT_WALL = 1.6                       # back wall in front of the flange
+PORT_CLR = 0.3
+PORT_TUN_X0 = 30.0                    # port-mode tunnel / slack bay left edge (2 mm off the weight pocket)
+SLACK_Y0 = -6.0                       # slack bay for the round cable's spare length, in front of the overmold
+SLACK_H = 10.0
 
 # light sensor (VEML7700 breakout, Adafruit 4162 size): slides up into side guides behind the window, chip side
 # forward; its bottom edge rests on the base. Lead soldered to the pads (no header pins).
@@ -82,8 +92,10 @@ SENS_Y0 = P_D0 + FRONT_WALL           # front wall inner face
 SENS_WIN_Z = BASE_T + SENS_CHIP_DZ
 SENS_Z1 = BASE_T + SENS_BOARD[1] + 0.5
 
-# weight pocket (closed by the base)
-W_POCKET = (-47.0, 28.0, -2.0, 42.0, 24.0)    # X0, X1, Y0, Y1, Z1 (6 mm roof)
+# ballast (closed by the base): main pocket, plus a front-left pocket under the slot that moves the centre of mass
+# forward (away from the rear-foot pivot)
+W_POCKET = (-50.4, 28.0, -2.0, 44.0, 24.0)    # X0, X1, Y0, Y1, Z1 (6 mm roof; 3.6 mm side wall)
+W_FRONT = (-44.0, -32.0, -30.0, -6.0, 12.0)   # clear of the base insert, the tongue-screw counterbore and the slot
 FEET = [(-38.0, -24.0), (38.0, -24.0), (-38.0, 47.0), (38.0, 47.0)]
 FOOT_D, FOOT_H = 10.0, 1.0
 
@@ -182,13 +194,21 @@ def sensor_board_box():
 
 
 def port_box():
-    """Panel-mount socket envelope: body + receptacle shell through the back wall (port mode)."""
-    gx, zc = groove_x(), BASE_T + PORT_T / 2
+    """Panel-mount socket envelope: flange, overmold + boot, a stub of its cable (port mode)."""
+    fw, fh, ft = PORT_FLANGE
+    bw, bh, bl = PORT_BODY
+    zc = BASE_T + fh / 2
     y1 = P_D1 - PORT_WALL
-    body = _box(gx - PORT_W / 2, gx + PORT_W / 2, y1 - PORT_L, y1, BASE_T, BASE_T + PORT_T)
-    rec = (_box(gx - RECEPT_W / 2, gx + RECEPT_W / 2, y1 - 0.01, P_D1, zc - RECEPT_H / 2, zc + RECEPT_H / 2)
-           .edges("|Y").fillet(RECEPT_H / 2 - 0.01))                 # USB-C shell is a stadium
-    return body.union(rec)
+    flange = _box(PORT_X - fw / 2, PORT_X + fw / 2, y1 - ft, y1, zc - fh / 2, zc + fh / 2)
+    body = _box(PORT_X - bw / 2, PORT_X + bw / 2, y1 - ft - bl, y1 - ft + 0.01, zc - bh / 2, zc + bh / 2)
+    r = PORT_CABLE_D / 2
+    cable = _box(PORT_X - r, PORT_X + r, y1 - ft - bl - 6.0, y1 - ft - bl + 0.01, zc - r, zc + r)
+    return flange.union(body).union(cable)
+
+
+def port_y0():
+    """Front end of the socket's overmold (where its cable leaves)."""
+    return P_D1 - PORT_WALL - PORT_FLANGE[2] - PORT_BODY[2]
 
 
 def sr_zone():
@@ -225,8 +245,8 @@ def body():
     # sensor lead: turns forward out of the passage foot and across into the sensor pocket
     p = p.cut(_box(w / 2 - SENS_LEDGE - 2.0, gx, LEAD_BAND_Y[0], LEAD_BAND_Y[1], Z_CAV, BASE_T + LEAD_GROOVE_H))
     # ribbon tunnel back from the passage foot
-    p = p.cut(_box(gx - TUN_W / 2, gx + TUN_W / 2, TUN_Y0, P_D1 - RIM, Z_CAV, BASE_T + TUN_H))
     if REAR_EXIT == "cable":
+        p = p.cut(_box(gx - TUN_W / 2, gx + TUN_W / 2, TUN_Y0, P_D1 - RIM, Z_CAV, BASE_T + TUN_H))
         # slot through the back rim, open to the rebate (the cable drops in from below; the base's tab closes it)
         p = p.cut(_box(gx - s.RIBBON_W / 2 - EXIT_CLR, gx + s.RIBBON_W / 2 + EXIT_CLR, P_D1 - RIM - 1, P_D1 + 1,
                        -1, BASE_T + s.RIBBON_T + 0.4))
@@ -236,18 +256,27 @@ def body():
         p = p.union(_box(gx - TUN_W / 2 - 0.01, gx + TUN_W / 2 + 0.01, yc - SR_TOOTH / 2, yc + SR_TOOTH / 2,
                          BASE_T + SR_H / 2 - SR_BITE / 2, BASE_T + SR_H + 0.01))
     else:
-        # socket pocket, receptacle opening through the thin back wall, taller tunnel run-in for the socket's cable
         cl = PORT_CLR
+        fw, fh, ft = PORT_FLANGE
+        bw, bh, _ = PORT_BODY
+        zc = BASE_T + fh / 2
         y1 = P_D1 - PORT_WALL
-        p = p.cut(_box(gx - PORT_W / 2 - cl, gx + PORT_W / 2 + cl, y1 - PORT_L - cl, y1, Z_CAV,
-                       BASE_T + PORT_T + cl))
-        p = p.cut(_box(gx - TUN_W / 2, gx + TUN_W / 2, y1 - PORT_L - 15.0, y1 - PORT_L, Z_CAV, BASE_T + PORT_T))
-        zc, rc = BASE_T + PORT_T / 2, 0.25
-        p = p.cut(_box(gx - RECEPT_W / 2 - rc, gx + RECEPT_W / 2 + rc, y1 - 1, P_D1 + 1,
-                       zc - RECEPT_H / 2 - rc, zc + RECEPT_H / 2 + rc).edges("|Y").fillet(RECEPT_H / 2 + rc - 0.01))
+        # flange slot right behind the back wall, open to the rebate
+        p = p.cut(_box(PORT_X - fw / 2 - cl, PORT_X + fw / 2 + cl, y1 - ft - cl, y1, Z_CAV, zc + fh / 2 + cl))
+        # overmold pocket
+        p = p.cut(_box(PORT_X - bw / 2 - cl, PORT_X + bw / 2 + cl, port_y0() - 0.5, y1 - ft, Z_CAV,
+                       zc + bh / 2 + cl))
+        # round cable: tunnel from the passage foot to the overmold, with a slack bay for its spare length
+        tx1 = gx + TUN_W / 2
+        p = p.cut(_box(PORT_TUN_X0, tx1, TUN_Y0, port_y0(), Z_CAV, BASE_T + PORT_CABLE_D + 0.5))
+        p = p.cut(_box(PORT_TUN_X0, tx1, SLACK_Y0, port_y0(), Z_CAV, BASE_T + SLACK_H))
+        # opening for the plug (its overmold goes in, so the plug mates fully whatever the wall)
+        ow, oh = PORT_OPEN
+        p = p.cut(_box(PORT_X - ow / 2, PORT_X + ow / 2, y1 - 0.5, P_D1 + 1, zc - oh / 2, zc + oh / 2)
+                  .edges("|Y").fillet(oh / 2 - 0.01))
     # weight pocket
-    x0, x1, wy0, wy1, wz1 = W_POCKET
-    p = p.cut(_box(x0, x1, wy0, wy1, Z_CAV, wz1))
+    for x0, x1, wy0, wy1, wz1 in (W_POCKET, W_FRONT):
+        p = p.cut(_box(x0, x1, wy0, wy1, Z_CAV, wz1))
     # heat-set inserts for the base screws
     for x, y in BASE_SCREWS:
         p = p.cut(_zcyl(x, y, BS_INSERT_D, BASE_T - 0.01, BASE_T + BS_INSERT_L))
