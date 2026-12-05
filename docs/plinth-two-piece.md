@@ -1,7 +1,7 @@
 # Two-piece plinth
 
-Status: prototype for Ryan's review (2026-12-03). Ryan chose the rear panel-mount USB-C socket, and it is now the
-default. CAD is in `enclosure/plinth.py`; the checks are in
+Status: prototype for Ryan's review (2026-12-03; fasteners and sensor guides updated 2026-12-04). Ryan chose the rear
+panel-mount USB-C socket, and it is now the default. CAD is in `enclosure/plinth.py`; the checks are in
 `enclosure/tests/` and run with `python enclosure.py --check`.
 
 ## Goal
@@ -20,8 +20,8 @@ open to the desk, and a small plate covered only the weight pocket.
 | VEML7700 lead, P4 (GND / 3.3V / IO17 / IO18) | P4 plug about 7 × 8 × 4; lead about 4 × 2.2 | Shares the tongue channel and passage with the ribbon. On the floor it turns forward along a 5 × 3 band into the sensor pocket. | `board.py` (estimates) |
 | VEML7700 breakout (Adafruit layout, Ryan's board) | 16.5 × 16.6 × 1.6 (thickness assumed) | Sensor pocket behind the front wall. A 4 mm window sits 1.5 mm right of centre, 11.3 mm above the desk. | `plinth.py`, see "Light sensor" |
 | Steel ballast | main pocket 78.4 × 46 × 21, front-left pocket 12 × 24 × 9 (about 307 g of shot at 50 % packing) | Both closed by the base | `plinth.py` |
-| Tongue screws | 2 × M3x12 into the tongue's heat-set inserts | From below, through counterbores (reached with the base off) | unchanged |
-| Base screws | 6 × M3x8 countersunk (ISO 10642) + 6 M3 heat-set inserts (hole 4.0 × 6) | Up through the base into the body | new |
+| Tongue screws | 2 × M3x12 button head (ISO 7380) into 2 M3 heat-set inserts (5 OD × 6) in the tongue | From below, through counterbores (reached with the base off) | `hardware.py` |
+| Base screws | 6 × M3x10 button head (ISO 7380) + 6 M3 heat-set inserts (5 OD × 6) in the body | Up through flat counterbores in the base into the body | `hardware.py` |
 | Feet | 4 × 10 mm stick-on bumpers | Recesses 1 mm deep in the base | moved |
 
 The board, its USB-C plug and the P4 plug all stay inside the slab, as before.
@@ -30,7 +30,7 @@ The board, its USB-C plug and the P4 plug all stay inside the slab, as before.
 
 **A. Body and base, split at the underside (chosen).** The body is the whole visible block: top, four walls, the
 tongue slot, and every mount and channel. A flat base fills a rebate inside a 3 mm rim, flush with it, and 6
-countersunk M3 screws go into heat-set inserts. The rebate locates the base, so it needs no dowels.
+M3 button-head screws go into heat-set inserts. The rebate locates the base, so it needs no dowels.
 - Seam: only on the underside.
 - Printing: the body prints top-down. Every cavity opens upward and needs no support, and the top gets the bed
   finish. The base prints flat.
@@ -57,6 +57,51 @@ ballast. It slides up into a five-sided sleeve and is screwed from below.
 - Weakness: the sleeve's top is thin where the slot cuts through it.
 - Printing: more filament and time.
 - It does nothing that A doesn't, so A wins.
+
+## Fasteners
+
+Ryan's stock: M3 button-head screws (ISO 7380: head 5.7 across, 1.65 tall) and M3 heat-set inserts 5 mm across. Every
+insert and screw size is in `enclosure/hardware.py`. Measure an insert with calipers and correct `INSERT_OD` /
+`INSERT_LEN` there; every insert hole follows.
+
+| | Assumed | Hole in the model |
+|---|---|---|
+| Heat-set insert, M3 | 5.0 OD × 6.0 long | 4.6 × 6.5 deep, then a 3.2 × 2.5 screw-tip relief; at least 1.5 mm of plastic round it |
+| Button-head seat | head 5.7 × 1.65 | 6.2 counterbore, 2.0 deep (the head sits 0.35 below the surface), flat floor |
+
+### Parts list
+
+| Qty | Part | Where | Why this length |
+|---|---|---|---|
+| 6 | M3 × 10 button head (ISO 7380) | base → body | 2.0 of base under the head, then the whole 6 mm insert, then 2.0 into the tip relief, which ends 1.0 further on. The screw can't bottom out. |
+| 6 | M3 heat-set insert, 5 OD × 6 | body, base screws | pressed flush with the rebate ceiling |
+| 2 | M3 × 12 button head (ISO 7380) | plinth → tongue | 5.0 from the counterbore floor to the tongue (4.8 of plastic plus the 0.2 slot gap), then the whole insert and 1.0 more. The tip stays at least 1.8 short of the relief's end, whether the tongue sits on the slot floor or 0.2 above it. |
+| 2 | M3 heat-set insert, 5 OD × 6 | tongue | pressed flush with the tongue's bottom face |
+| 4 | 10 mm stick-on bumper | base | 1 mm recesses |
+
+M3 × 8 would leave the base screws' tips exactly at the end of the insert, which is cutting it fine. Don't go longer
+than M3 × 10: an M3 × 12 would bottom out in the relief.
+
+### Base screw seats
+
+- The base is now 4 mm thick (it was 3), so a 2 mm counterbore still leaves 2 mm of plastic under each head.
+- The base prints on its underside, so each counterbore's roof is an overhang. Two stacked bridge layers (0.2 mm
+  each, set by `hardware.BRIDGE_LAYER`) make it print without supports. The first layer leaves a slot as wide as the
+  clearance hole across the counterbore, the second a square, and the round 3.4 hole carries on above that. Print at
+  0.2 mm layers so they land on whole layers.
+- The four side screws sit too close to the rebate's edge for a 6.2 counterbore. The base grows a small round lug
+  round each one (6.2 bore, 1.0 wall), and the rim has a matching notch with the usual 0.2 gap. Both are on the
+  underside only, and the rim keeps at least 1.4 mm of wall outside each notch. The right-hand pair moved 0.1 mm outward (to
+  x = 48.3) so the larger 4.6 insert holes keep 1.5 mm of wall from the cable tunnel.
+
+### Tongue screw seats
+
+These were already counterbored (6.5 across, along the screw axis, flat floor square to it), not countersunk, so
+only the length changed. The bite into the tongue went from 5.5 to 7.0, so the screw runs through the whole 6 mm
+insert. That leaves 4.8 mm of plastic under the head. The counterbore opens upward as the body prints, so it needs no
+bridges.
+
+The slab's back-cover screws (M3x10 into bezel pilots) already sit in 6.2 × 2.0 head pockets, which fit button heads.
 
 ## Rear exit (`REAR_EXIT`)
 
@@ -110,21 +155,27 @@ Ruled out:
 ## Light sensor
 
 Ryan's board has the genuine Adafruit VEML7700 layout, with every part on the top side. Its outline (16.5 × 16.6) is
-measured. The other numbers were scaled from a photo, and all of them are parameters in `plinth.py`.
+measured. The other numbers were scaled from his photo, and Ryan has taken them as final (2026-12-04), so no caliper
+checks are pending. All of them are parameters in `plinth.py`.
 
 | Feature | Value | Parameter |
 |---|---|---|
 | Outline W × H | 16.5 × 16.6 (measured) | `SENS_BOARD` |
-| PCB thickness | 1.6 (assumed) | `SENS_BOARD[2]` |
-| Sensing element | 1.5 right of centre (seen from the front), at mid-height | `SENS_ELEM_DX`, `SENS_ELEM_DZ` |
+| PCB thickness | 1.6 (standard) | `SENS_BOARD[2]` |
+| Sensing element | 9.75 from the left edge, 8.3 up from the bottom (parts side facing you): 1.5 right of centre | `SENS_ELEM_DX`, `SENS_ELEM_DZ` |
 | Sensor package | clear, about 6.8 × 2.4, upright at the board's centre | — |
 | Tallest top-side part | about 1.5 (regulator, sensor) | `SENS_PART_H` |
+| Nearest top-side parts to the side edges | capacitors 1.3 in from the left edge, resistor network 2.7 in from the right; mounting-hole pads run nearly to the edges | `SENS_PARTS_IN` |
 | Header | 5 holes at 2.54 pitch (VIN, 3Vo, GND, SCL, SDA), centred, about 2.2 above the bottom edge | `SENS_HEADER_Z` |
 | Mounting holes | 2 × about 2.5 dia, top corners, centres about 2.5 in from the top and side edges (not used) | `SENS_HOLES` |
 
 How it fits:
-- The board slides up into side guides (1.5 mm deep, 0.3 mm clearance), parts side facing the window, header edge
-  down. Its bottom edge rests on the base, and there is 0.5 mm over its top edge.
+- The board slides up into side guides (0.3 mm clearance), parts side facing the window, header edge down. Its
+  bottom edge rests on the base, and there is 0.5 mm over its top edge.
+- The guides grip only the PCB's edges and its bare back face. Behind the board they overlap 1.5 mm. In front, on the
+  parts side, they overlap only 0.8 mm (`SENS_LIP`), which clears the left-edge capacitors (1.3 in) by 0.5 and the
+  resistor network (2.7 in) by 1.9. The lip can touch the outer rim of the mounting-hole pads in the top corners, which
+  is harmless: they are bare pads made to take a screw head.
 - The front wall is 1.8 mm from the board face (tallest part + 0.3).
 - The window is 4 mm across, centred on the sensing element (1.5 right of the board centre, 11.3 above the desk). A
   1 mm error in the element's position still leaves it inside the window with 0.5 mm to spare. The check for light
@@ -134,16 +185,6 @@ How it fits:
 - The top-corner holes are not used. Pins or screws through them would run front to back, across the slide-in
   direction, and no screwdriver reaches into the 12 mm-deep pocket. The guides and the base already hold the board
   to ±0.3 mm.
-
-Ryan should confirm with calipers:
-1. PCB thickness (assumed 1.6). It sets the guide slot width.
-2. Where the sensing element is, from the board's left edge and bottom edge. Photo estimate: 9.75 from the left, 8.3
-   from the bottom. The window follows `SENS_ELEM_DX` / `SENS_ELEM_DZ`.
-3. Height of the tallest top-side part (regulator or sensor package), photo estimate 1.5. It sets the front gap.
-4. Whether any part or pad lies within 1.8 mm of the left or right edge on the top side, where the guides touch the
-   board.
-5. Header row height above the bottom edge (about 2.2), and that the lead's wires leave the back face from there.
-6. Which way "up" the board goes: header edge at the bottom, as assumed.
 
 ## Slab change
 
@@ -156,23 +197,34 @@ goes on, and the plinth slot's front wall closes the channel again. The plinth p
 
 1. Lay the ribbon and lead in the slab and close the back cover. The cables drop into the open tongue channel.
 2. Feed the cable ends down the plinth passage and set the tongue in the slot.
-3. With the body upside down, drive the two M3x12 tongue screws.
+3. Press the heat-set inserts (two in the tongue, six in the body) flush. With the body upside down, drive the two
+   M3x12 button-head tongue screws.
 4. Drop the socket's flange into its slot, coil the spare cable in the slack bay, and lay the rest in the tunnel (or,
    in cable mode, lay the ribbon in its tunnel and out the rear slot).
 5. Solder the lead to the VEML7700's header holes (3.3V to VIN, GND, IO17 to SCL, IO18 to SDA; 3Vo unused). Slide the
    board into its guides, parts side to the window and header edge down.
 6. Fill the weight pocket.
-7. Screw on the base with the 6 × M3x8 countersunk screws, then stick on the feet.
+7. Screw on the base with the 6 × M3x10 button-head screws (the four side lugs drop into their notches in the rim),
+   then stick on the feet.
 
-## Checks (all in `enclosure/tests/`, 40 pass)
+## Checks (all in `enclosure/tests/`, 45 pass)
 
 New checks:
 - The base sits flush in the rebate with 0.2 mm clearance.
-- Each base insert has at least 1.5 mm of solid around it, and each countersink is flush.
+- Base screws: the button head fits its counterbore and sits below the underside, with at least 2 mm of base under
+  it. The stacked bridge layers are in place, and each counterbore keeps at least 1 mm of base round it (the side
+  lugs), with at least 1.2 mm of rim outside each lug.
+- Every insert hole (base and tongue) is 4.6 × 6.5 for a 5 × 6 insert, with a tip relief beyond it and at least
+  1.5 mm of plastic round both, in both rear-exit modes.
+- Screw lengths: the base M3x10 and the tongue M3x12 each run through the whole insert and stop at least 0.5 mm short
+  of the end of the tip relief. The tongue check holds with the tongue on the slot floor or lifted by the slot gap.
+  The tongue counterbore takes a button head with at least 2 mm of plastic under it.
 - The underside is closed except at the screw holes, in both rear-exit modes.
 - The four walls are solid from the desk up to 20 mm, except the sensor window and the rear exit, in both modes.
 - The tongue covers the passage, and the passage passes a USB-C plug head.
-- The sensor board is captured on all sides with 0.3 mm clearance. The window is centred on the sensing element and
+- The sensor board is captured on all sides with 0.3 mm clearance. On the parts side the guides overlap at most
+  0.8 mm and leave the capacitor and resistor-network zones clear over the board's full height. Behind it they overlap
+  1.5 mm. The window is centred on the sensing element and
   covers it within ±1 mm. The tallest parts clear the front wall, and there is room behind the board for the wires.
 - Socket: the flange is captured both ways, the opening is on the flat back face, the side wall is at least 2.5 mm,
   the round cable's path is clear, and the slack bay is big enough.
@@ -190,25 +242,27 @@ margin without changing the outside:
 - The main ballast pocket grew to the side wall (x0 −47 → −50.4) and rearward (y1 42 → 44).
 - A front-left pocket was added under the slot, which moves mass forward, away from the pivot.
 
-| | Before | Now |
-|---|---|---|
-| Total mass (with ballast at 50 % packing) | 436 g | 464 g |
-| Ballast | 272 g | 307 g |
-| Centre of mass (Y) | 15.7 mm | 15.8 mm |
-| Restoring moment about the rear feet | 155 N·mm | 165 N·mm |
-| Tap moment (2 N) | 149 N·mm | 149 N·mm |
-| Largest tap it survives | 2.08 N | 2.21 N |
+| | Before | Bigger pockets | Now (4 mm base) |
+|---|---|---|---|
+| Total mass (with ballast at 50 % packing) | 436 g | 464 g | 451 g |
+| Ballast | 272 g | 307 g | 292 g |
+| Centre of mass (Y) | 15.7 mm | 15.8 mm | 15.6 mm |
+| Restoring moment about the rear feet | 155 N·mm | 165 N·mm | 161 N·mm |
+| Tap moment (2 N) | 149 N·mm | 149 N·mm | 149 N·mm |
+| Largest tap it survives | 2.08 N | 2.21 N | 2.16 N |
+
+The 4 mm base raises every pocket floor by 1 mm, which costs about 15 g of ballast.
 
 Packing the ballast denser (lead shot, or steel at about 60 %) is the cheapest further gain.
 
 ## Assumptions
 
-- Any FDM printer with a 220 × 220 bed or larger. The parts are 108 × 93 × 30 and 102 × 90 × 7.
-- The heat-set insert holes are the same as the tongue's (4.0 × 6, short M3 inserts).
-- Countersunk M3x8 screws (ISO 10642) for the base.
+- Any FDM printer with a 220 × 220 bed or larger. The parts are 108 × 93 × 30 (body) and 104.7 × 86.6 × 4 (base).
+- M3 heat-set inserts 5.0 OD × 6.0 long, everywhere (`hardware.py`; correct them there after measuring).
+- M3 button-head screws (ISO 7380), M3x10 for the base and M3x12 for the tongue. 0.2 mm layers, for the bridges.
 - The VEML7700 lead is soldered straight into the header holes, with no header pins. The board's sizes are in
-  "Light sensor" below.
-- The ballast fills its pocket to 50 %. The tip-over check passes, 155 N·mm against 149 N·mm needed for a 2 N tap,
+  "Light sensor" above (final).
+- The ballast fills its pocket to 50 %. The tip-over check passes, 161 N·mm against 149 N·mm needed for a 2 N tap,
   but the margin is thin.
 - The socket's flange thickness (3.0) and overmold height (8.0) are estimates; the rest is from the drawing.
 - The round 4.5 mm socket cable fits the slab's tongue channel (4.6) and side bay, but the slab is still modelled for
@@ -220,4 +274,6 @@ Packing the ballast denser (lead shot, or steel at about 60 %) is the cheapest f
 - The socket sits 37 mm right of centre (2 mm in from the 39 mm Ryan approved) so its flange clears the side wall.
 - The slot floor prints as a 20° tilted bridge (as before). Check that the tongue seats fully on a test print.
 - Real sizes of the flat cable and the P4 plug.
-- VEML7700 caliper checks, listed under "Light sensor".
+- Socket flange thickness (3.0) and overmold height (8.0) are estimates until the cable arrives. Measure them and
+  update `PORT_FLANGE` / `PORT_BODY`.
+- Insert size: confirm 5.0 OD × 6.0 long with calipers and correct `hardware.py` if it differs.

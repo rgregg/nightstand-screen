@@ -77,8 +77,9 @@ def test_usb_plug_head_and_ribbon_fit(parts):
 
 def test_insert_holes_in_tongue(parts):
     for x in s.INSERT_X:
-        assert not inside(parts["back"], x, s.TONGUE_Y0 + s.INSERT_L - 0.3, s.INSERT_Z)   # hole
-        assert inside(parts["back"], x, s.TONGUE_Y0 + s.INSERT_L + 0.5, s.INSERT_Z)       # solid beyond
+        xr = x + s.INSERT_D / 2 - 0.1                                                     # outside the tip relief
+        assert not inside(parts["back"], xr, s.TONGUE_Y0 + s.INSERT_L - 0.3, s.INSERT_Z)  # hole
+        assert inside(parts["back"], xr, s.TONGUE_Y0 + s.INSERT_L + 0.3, s.INSERT_Z)      # its floor
         # >= 2 mm of wall around the 4 mm hole in z
         assert (s.INSERT_Z - s.INSERT_D / 2) - s.TONGUE_Z0 >= 2.0
         assert s.TONGUE_Z1 - (s.INSERT_Z + s.INSERT_D / 2) >= 2.0

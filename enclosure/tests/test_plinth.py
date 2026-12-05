@@ -8,6 +8,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import enclosure as e  # noqa: E402
+import hardware as hw  # noqa: E402
 import plinth as pl  # noqa: E402
 import slab as s  # noqa: E402
 
@@ -55,24 +56,81 @@ def test_base_fills_rebate_flush(asm):
 
 def test_base_screws(asm):
     body, base = asm["plinth"], asm["base"]
-    bite = pl.BS_L - pl.BASE_T
-    assert 4.0 <= bite <= pl.BS_INSERT_L - 0.5
+    hc, dc, c, lay = pl.BS_CBORE_H, pl.BS_CBORE_D, pl.BS_CLR_D, hw.BRIDGE_LAYER
+    # button head fits its counterbore, sits below the underside, and has >= 2 mm of base plastic under it
+    assert dc >= hw.BH_HEAD_D + 0.4 and hw.BH_HEAD_H < hc <= hw.BH_HEAD_H + 0.5
+    assert pl.BASE_T - hc >= 2.0
     for x, y in pl.BASE_SCREWS:
-        # countersink flush at the underside, clearance through the base
-        assert not inside(base, cq.Vector(x + pl.BS_CSK_D / 2 - 0.3, y, 0.05))
-        assert inside(base, cq.Vector(x + pl.BS_CLR_D / 2 + 0.3, y, pl.BASE_T - 0.3))
-        assert not inside(base, cq.Vector(x, y, pl.BASE_T / 2))
-        # insert hole with solid all round it
-        assert not inside(body, cq.Vector(x, y, pl.BASE_T + pl.BS_INSERT_L - 0.3))
-        assert inside(body, cq.Vector(x, y, pl.BASE_T + pl.BS_INSERT_L + 0.5))
+        # flat counterbore open at the underside, round, with a flat floor (the bridge layers) at BS_CBORE_H
+        for k in range(8):
+            a = 2 * math.pi * k / 8
+            r = dc / 2 - 0.2
+            assert not inside(base, cq.Vector(x + r * math.cos(a), y + r * math.sin(a), hc - 0.1))
+            if abs(r * math.sin(a)) > c / 2 + 0.1:                                             # off the bridge slot
+                assert inside(base, cq.Vector(x + r * math.cos(a), y + r * math.sin(a), hc + 0.1))     # head seat
+        # the counterbore keeps >= 1 mm of base round it (the side screws get a lug that reaches into the rim)
+        for k in range(16):
+            a = 2 * math.pi * k / 16
+            for rr in (dc / 2 + 0.2, dc / 2 + pl.BS_LUG_WALL - 0.2):
+                assert inside(base, cq.Vector(x + rr * math.cos(a), y + rr * math.sin(a), pl.BED_CH + 0.2)), (x, y, k)
+            # ... and the rim round a lug keeps >= 1.2 mm of wall to the outside
+            rr = pl.lug_r() + pl.BASE_CLR + 0.2
+            px, py = x + rr * math.cos(a), y + rr * math.sin(a)
+            if not inside(base, cq.Vector(px, py, 0.3)):
+                assert inside(body, cq.Vector(px, py, 1.0)), (x, y, k)
+    for x, y in pl.lug_screws():
+        assert pl.P_W / 2 - abs(x) - pl.lug_r() - pl.BASE_CLR >= 1.2
+        # stacked bridges: layer 1 leaves a slot (clearance width, along X), layer 2 a square, then the round hole
+        z1, z2 = hc + lay / 2, hc + 1.5 * lay
+        assert not inside(base, cq.Vector(x + dc / 2 - 0.3, y, z1))       # slot runs the counterbore's width
+        assert inside(base, cq.Vector(x, y + c / 2 + 0.2, z1))            # strips either side of it
+        assert not inside(base, cq.Vector(x + c / 2 - 0.1, y + c / 2 - 0.1, z2))   # square corner
+        assert inside(base, cq.Vector(x + c / 2 + 0.2, y, z2))
+        assert inside(base, cq.Vector(x + c / 2 - 0.05, y + c / 2 - 0.05, z2 + lay))   # round above it
+        assert inside(base, cq.Vector(x + c / 2 + 0.3, y, pl.BASE_T - 0.3))
+        assert not inside(base, cq.Vector(x, y, pl.BASE_T - 0.3))
+        # insert hole (4.6 x 6.5 for a 5 mm OD x 6 insert), then the tip relief, then solid
+        assert abs(pl.BS_INSERT_D - (hw.INSERT_OD - 0.4)) < 1e-9 and abs(pl.BS_INSERT_L - (hw.INSERT_LEN + 0.5)) < 1e-9
+        assert not inside(body, cq.Vector(x + pl.BS_INSERT_D / 2 - 0.1, y, pl.BASE_T + pl.BS_INSERT_L - 0.2))
+        assert inside(body, cq.Vector(x + pl.BS_INSERT_D / 2 - 0.1, y, pl.BASE_T + pl.BS_INSERT_L + 0.2))
+        z_relief = pl.BASE_T + pl.BS_INSERT_L + hw.TIP_RELIEF_L
+        assert not inside(body, cq.Vector(x, y, z_relief - 0.2))
+        assert inside(body, cq.Vector(x, y, z_relief + 0.5))
+        # >= 1.5 mm of plastic round the insert hole over its depth, and round the relief
         r = pl.BS_INSERT_D / 2 + pl.INSERT_WALL
-        for k in range(12):
-            a = 2 * math.pi * k / 12
-            for z in (pl.BASE_T + 0.5, pl.BASE_T + pl.BS_INSERT_L / 2, pl.BASE_T + pl.BS_INSERT_L):
+        for k in range(16):
+            a = 2 * math.pi * k / 16
+            for z in (pl.BASE_T + 0.5, pl.BASE_T + pl.BS_INSERT_L / 2, pl.BASE_T + pl.BS_INSERT_L, z_relief):
                 assert inside(body, cq.Vector(x + r * math.cos(a), y + r * math.sin(a), z)), (x, y, k, z)
         # clear of the feet
         for fx, fy in pl.feet():
-            assert math.hypot(fx - x, fy - y) >= pl.FOOT_D / 2 + pl.BS_CSK_D / 2 + 0.5
+            assert math.hypot(fx - x, fy - y) >= pl.FOOT_D / 2 + dc / 2 + 0.5
+
+
+def test_base_inserts_both_modes(mode_parts):
+    # >= 1.5 mm of plastic round every base insert hole and tip relief, with either rear exit
+    _, parts = mode_parts
+    body, base = parts["plinth"], parts["base"]
+    r = pl.BS_INSERT_D / 2 + pl.INSERT_WALL
+    for x, y in pl.BASE_SCREWS:
+        for k in range(24):
+            a = 2 * math.pi * k / 24
+            for z in (pl.BASE_T + 0.3, pl.BASE_T + 3.0, pl.BASE_T + pl.BS_INSERT_L,
+                      pl.BASE_T + pl.BS_INSERT_L + hw.TIP_RELIEF_L):
+                assert inside(body, cq.Vector(x + r * math.cos(a), y + r * math.sin(a), z)), (x, y, k, z)
+        # the counterbore is cut in the base in both modes
+        assert not inside(base, cq.Vector(x + pl.BS_CBORE_D / 2 - 0.2, y + 0.0, 1.0))
+
+
+def test_base_screw_length():
+    # M3 x BS_L button head: the head seats at BS_CBORE_H. The screw passes the base, runs through the whole insert
+    # (full thread engagement) and stops >= 0.5 mm short of the end of the tip relief (never bottoms out).
+    tip = pl.BS_CBORE_H + pl.BS_L
+    insert_end = pl.BASE_T + hw.INSERT_LEN                   # insert pressed flush with the body's rebate face
+    hole_end = pl.BASE_T + pl.BS_INSERT_L + hw.TIP_RELIEF_L
+    assert tip >= insert_end + 0.5, (tip, insert_end)
+    assert tip <= hole_end - 0.5, (tip, hole_end)
+    assert pl.BS_L in (6.0, 8.0, 10.0, 12.0, 16.0)            # a stock ISO 7380 length
 
 
 def test_underside_closed(mode_parts):
@@ -99,6 +157,8 @@ def test_underside_closed(mode_parts):
     x0, x1, y0, y1 = pl.rebate()
     gx = pl.groove_x()
     tab_x = (gx - s.RIBBON_W / 2 - pl.EXIT_CLR, gx + s.RIBBON_W / 2 + pl.EXIT_CLR)
+    bad = [p for p in bad if not any(abs(math.hypot(p[0] - lx, p[1] - ly) - pl.lug_r()) < pl.BASE_CLR + 0.3
+                                     for lx, ly in pl.lug_screws())]
     bad = [p for p in bad if min(abs(p[0] - x0), abs(p[0] - x1), abs(p[1] - y0), abs(p[1] - y1)) > pl.BASE_CLR + 0.3
            and not (p[1] > y1 and min(abs(p[0] - tab_x[0]), abs(p[0] - tab_x[1])) < pl.BASE_CLR + 0.3)]
     assert not bad, bad
@@ -161,7 +221,7 @@ def test_sensor_board_captured(asm):
     gy = pl.SENS_Y0 + pl.SENS_GAP
     zm = pl.BASE_T + h / 2
     for sx in (-1, 1):
-        x = sx * (w / 2 - 0.6)                                           # the guides hold the board's edges
+        x = sx * (w / 2 - 0.4)                                           # the guides hold the board's edges
         c = pl.SENS_CLR
         assert inside(body, cq.Vector(x, gy - c - 0.4, zm))
         assert inside(body, cq.Vector(x, gy + t + c + 0.4, zm))
@@ -169,11 +229,13 @@ def test_sensor_board_captured(asm):
         assert not inside(body, cq.Vector(sx * (w / 2 + c - 0.1), gy + t / 2, zm))      # clearance at the edge
     assert inside(base, cq.Vector(0, gy + t / 2, pl.BASE_T - 0.3))      # base under its bottom edge
     assert pl.SENS_Z1 - (pl.BASE_T + h) <= 1.0                          # little room to rattle up
+    # final photo numbers (Ryan, 2026-12-04): element 9.75 from the left edge and 8.3 up; standard 1.6 PCB
+    assert abs(w / 2 + pl.SENS_ELEM_DX - 9.75) < 1e-9 and abs(pl.SENS_ELEM_DZ - 8.3) < 1e-9 and t == 1.6
     # the window is centred on the sensing element and covers it within +-SENS_ELEM_TOL
     assert abs(pl.SENS_WIN_Z - (pl.BASE_T + pl.SENS_ELEM_DZ)) < 1e-6
     assert abs(pl.SENS_WIN_X - pl.SENS_ELEM_DX) < 1e-6
     assert pl.SENS_WIN_D / 2 >= pl.SENS_ELEM_TOL + 0.5
-    assert abs(pl.SENS_ELEM_DX) + pl.SENS_WIN_D / 2 < w / 2 - pl.SENS_LEDGE      # window inside the open pocket
+    assert abs(pl.SENS_ELEM_DX) + pl.SENS_WIN_D / 2 < w / 2 - pl.SENS_LIP        # window inside the open pocket
     assert pl.SENS_WIN_D / 2 < pl.SENS_ELEM_DZ < h - pl.SENS_WIN_D / 2
     # the tallest top-side parts clear the front wall; the lead band meets the header row at the bottom edge
     assert pl.SENS_GAP >= pl.SENS_PART_H + 0.3
@@ -182,6 +244,28 @@ def test_sensor_board_captured(asm):
     assert pl.SENS_POCKET_D - pl.SENS_GAP - t - pl.SENS_CLR >= 6.0
     # the window is open through the front wall to the chip
     assert not inside(body, cq.Vector(pl.SENS_WIN_X, pl.P_D0 + pl.FRONT_WALL / 2, pl.SENS_WIN_Z))
+
+
+def test_sensor_guides_clear_parts(asm):
+    # the guides grip only the PCB edge and the bare back face: on the parts side they overlap <= 0.8 mm, clear of the
+    # left-edge capacitors (1.3 in) and the right-edge resistor network (2.7 in), over the board's whole height
+    body = asm["plinth"]
+    w, h, t = pl.SENS_BOARD
+    gy = pl.SENS_Y0 + pl.SENS_GAP
+    left_in, right_in = pl.SENS_PARTS_IN
+    assert pl.SENS_LIP <= 0.8
+    assert pl.SENS_LIP <= min(left_in, right_in) - 0.3
+    for z in [pl.BASE_T + 0.3 + k * (h - 0.6) / 10 for k in range(11)]:
+        for yy in (gy - 0.1, gy - pl.SENS_PART_H, pl.SENS_Y0 + 0.1):                 # the parts' height, in front
+            # nothing in front of the board from SENS_LIP in from each edge
+            assert not inside(body, cq.Vector(-w / 2 + pl.SENS_LIP + 0.05, yy, z)), z
+            assert not inside(body, cq.Vector(w / 2 - pl.SENS_LIP - 0.05, yy, z)), z
+        # the lip itself is there, so the board is held in front
+        assert inside(body, cq.Vector(-w / 2 + pl.SENS_LIP - 0.2, gy - pl.SENS_CLR - 0.2, z))
+        assert inside(body, cq.Vector(w / 2 - pl.SENS_LIP + 0.2, gy - pl.SENS_CLR - 0.2, z))
+        # behind the board the guides overlap the bare back face by SENS_LEDGE
+        assert inside(body, cq.Vector(-w / 2 + pl.SENS_LEDGE - 0.2, gy + t + pl.SENS_CLR + 0.2, z))
+        assert inside(body, cq.Vector(w / 2 - pl.SENS_LEDGE + 0.2, gy + t + pl.SENS_CLR + 0.2, z))
 
 
 def test_port_socket(asm):

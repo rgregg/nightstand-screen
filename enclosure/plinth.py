@@ -1,16 +1,16 @@
 """Plinth (two pieces) and the board -> desk transform. Desk frame: X right (seen from the front), Y toward the back,
 Z up, desk at Z = 0, plinth centred on X = 0.
 
-The slab leans back TILT degrees. Its tongue drops into an angled slot and is held by two M3x12 screws driven up
-from below (counterbored) into heat-set inserts in the tongue. The plinth is narrower than the slab (about 70 %), so
+The slab leans back TILT degrees. Its tongue drops into an angled slot and is held by two M3x12 button-head screws
+driven up from below (counterbored) into heat-set inserts in the tongue. The plinth is narrower than the slab (about 70 %), so
 the slab's ends overhang it.
 
 Two pieces, so every cable and part is enclosed:
 - body: the visible part (top, four walls, the tongue slot) and every mount and channel. Its underside is a rebate
   inside a RIM-wide rim; all cavities open into the rebate, so the body prints top-down with no supports and every
   part drops in from below.
-- base: a flat floor that fills the rebate, flush with the rim, held by countersunk M3 screws into heat-set inserts
-  in the body. The seam is on the underside only. Feet sit in the base.
+- base: a flat floor that fills the rebate, flush with the rim, held by M3 button-head screws (heads in counterbores
+  with stacked bridges) into heat-set inserts in the body. The seam is on the underside only. Feet sit in the base.
 
 Inside, the ribbon (USB-C power) and the light-sensor lead come down one passage from the slot floor. The ribbon runs
 back in a tunnel to the back face: by default to an eared panel-mount USB-C socket whose flange is captured in a slot
@@ -23,6 +23,7 @@ import math
 import cadquery as cq
 
 import board as b
+import hardware as hw
 import slab as s
 
 T = math.radians(b.TILT)
@@ -34,19 +35,28 @@ RECESS = 3.0                          # how far the slab's front-bottom edge sit
 SLAB_FRONT_Y = -16.0                  # desk Y of the slab's front-bottom edge
 SLOT_CLR = 0.2
 
-# screws from below into the tongue inserts (reached with the base off)
-SCREW_L, BITE = 12.0, 5.5
-CBORE_D, SCREW_CLR_D = 6.5, 3.4
+# M3x12 button-head screws from below into the tongue inserts (reached with the base off). BITE: how far the screw
+# runs past the tongue's bottom face, so it threads through the whole insert and 1 mm on into the tip relief.
+SCREW_L = 12.0
+BITE = hw.INSERT_LEN + 1.0
+CBORE_D, SCREW_CLR_D = 6.5, hw.M3_CLR_D   # counterbore along the screw axis, flat floor square to it
 
 # base: fills the rebate inside the rim, its underside flush with the rim
-BASE_T, RIM, BASE_CLR = 3.0, 3.0, 0.2
+# 4 mm so a button head in its 2 mm counterbore still has 2 mm of plastic under it
+BASE_T, RIM, BASE_CLR = hw.BH_CBORE_H + hw.MIN_UNDER_HEAD, 3.0, 0.2
 REBATE_R = P_R - RIM
-# base screws: M3x8 countersunk (ISO 10642) up through the base into M3 heat-set inserts in the body
-BS_L = 8.0
-BS_CLR_D, BS_CSK_D = 3.4, 6.4         # clearance; countersink diameter at the base underside (90 deg)
-BS_INSERT_D, BS_INSERT_L = 4.0, 6.0   # same insert hole as the tongue
-BASE_SCREWS = [(-48.2, -27.0), (-48.2, 48.0), (48.2, 2.0), (48.2, 30.0), (0.0, -14.0), (8.0, 48.0)]
-INSERT_WALL = 1.5                     # min solid around each base insert
+# base screws: M3x10 button head (ISO 7380) up through the base into M3 x 5 mm OD heat-set inserts in the body. The
+# head sits in a flat counterbore (stacked bridges above it, so it prints without supports); the screw passes 2 mm of
+# base, the whole 6 mm insert, and 2 mm into the tip relief beyond it (1 mm short of the relief's end).
+BS_L = 10.0
+BS_CLR_D = hw.M3_CLR_D
+BS_CBORE_D, BS_CBORE_H = hw.BH_CBORE_D, hw.BH_CBORE_H
+BS_INSERT_D, BS_INSERT_L = hw.INSERT_HOLE_D, hw.INSERT_HOLE_L
+BASE_SCREWS = [(-48.2, -27.0), (-48.2, 48.0), (48.3, 2.0), (48.3, 30.0), (0.0, -14.0), (8.0, 48.0)]
+# the side screws sit too near the rebate's edge for a counterbore: the base grows a round lug round each (and the rim
+# a matching notch), so every counterbore keeps BS_LUG_WALL of base round it
+BS_LUG_WALL = 1.0
+INSERT_WALL = hw.INSERT_WALL          # min solid around each insert hole
 
 # cable passage, slot floor -> rebate: the channel's width, the tongue's full thickness (passes a USB-C plug head)
 PASS_CLR = 0.3
@@ -80,19 +90,23 @@ SLACK_Y0 = -6.0                       # slack bay for the round cable's spare le
 SLACK_H = 10.0
 
 # light sensor: Ryan's Adafruit-layout VEML7700 breakout, outline 16.5 x 16.6 (2026-12-04); the other numbers are
-# scaled from his photo. All parts on the top side, which faces the window. The board slides up into side guides,
+# scaled from his photo and taken as final (Ryan, 2026-12-04). All parts on the top side, which faces the window. The board slides up into side guides,
 # header edge down, and its bottom edge rests on the base. The two top-corner holes are not used: pins or screws
 # through them run along Y, which fights the slide-in, and a screwdriver can't reach into the 12 mm-deep pocket.
-SENS_BOARD = (16.5, 16.6, 1.6)        # W (X), H (Z), T (Y; assumed 1.6)
-SENS_ELEM_DX = 1.5                    # sensing element: right of the board centre (seen from the front)
-SENS_ELEM_DZ = SENS_BOARD[1] / 2      # ... at mid-height
+SENS_BOARD = (16.5, 16.6, 1.6)        # W (X), H (Z), T (Y; standard 1.6 PCB)
+SENS_ELEM_DX = 9.75 - SENS_BOARD[0] / 2   # sensing element 9.75 from the left edge (seen from the front): +1.5
+SENS_ELEM_DZ = 8.3                    # ... and 8.3 up from the bottom edge
 SENS_ELEM_TOL = 1.0                   # the window still sees the element if it is off by this much
 SENS_PART_H = 1.5                     # tallest top-side part (regulator, sensor package)
 SENS_HEADER_Z = 2.2                   # 5-hole header row (VIN 3Vo GND SCL SDA, 2.54 pitch) above the bottom edge
 SENS_HOLES = (2.5, 2.5)               # top-corner holes: diameter, centre inset from top and side (not used)
 SENS_CLR = 0.3                        # board -> guide, each side (X) and front/back (Y); 0.5 over its top edge
 SENS_GAP = SENS_PART_H + 0.3          # front wall -> board front face
-SENS_LEDGE = 1.5                      # guide depth each side
+# The guides hold the board by its edges. Behind it (bare back face) they overlap 1.5; in front (parts side) only
+# SENS_LIP, because the two capacitors at the left edge sit 1.3 in from it and the resistor network on the right 2.7 in.
+SENS_LEDGE = 1.5                      # guide overlap on the back face, each side
+SENS_LIP = 0.8                        # guide overlap on the parts side, each side
+SENS_PARTS_IN = (1.3, 2.7)            # nearest top-side parts, in from the left / right edge (seen from the front)
 SENS_POCKET_D = 12.0                  # pocket depth (Y) from the front wall: board + wire bend room
 SENS_WIN_D = 2 * (SENS_ELEM_TOL + 1.0)   # 4.0: element +-1 mm, plus a 1 mm margin
 FRONT_WALL = 1.6
@@ -175,9 +189,24 @@ def rebate():
     return (-P_W / 2 + RIM, P_W / 2 - RIM, P_D0 + RIM, P_D1 - RIM)
 
 
+def lug_r():
+    """Radius of the base's lug round a screw (the rim's notch is BASE_CLR bigger)."""
+    return BS_CBORE_D / 2 + BS_LUG_WALL
+
+
+def lug_screws():
+    """Base screws whose counterbore would come within BS_LUG_WALL of the rebate's edge."""
+    x0, x1, y0, y1 = rebate()
+    return [(x, y) for x, y in BASE_SCREWS
+            if min(x - x0, x1 - x, y - y0, y1 - y) - BASE_CLR < lug_r()]
+
+
 def _rebate_box(clr, z0, z1):
     x0, x1, y0, y1 = rebate()
-    return _box(x0 + clr, x1 - clr, y0 + clr, y1 - clr, z0, z1).edges("|Z").fillet(max(REBATE_R - clr, 0.3))
+    r = _box(x0 + clr, x1 - clr, y0 + clr, y1 - clr, z0, z1).edges("|Z").fillet(max(REBATE_R - clr, 0.3))
+    for x, y in lug_screws():
+        r = r.union(_zcyl(x, y, 2 * (lug_r() + BASE_CLR - clr), z0, z1))
+    return r
 
 
 def groove_x():
@@ -247,8 +276,9 @@ def body():
         p = p.cut(_cyl_axis(CBORE_D / 2, 60, start + d * (SCREW_L - BITE), d))
     # light sensor: pocket (narrower than the board) + side guides, window through the front wall
     w, h, t = SENS_BOARD
-    p = p.cut(_box(-w / 2 + SENS_LEDGE, w / 2 - SENS_LEDGE, SENS_Y0, SENS_Y0 + SENS_POCKET_D, Z_CAV, SENS_Z1))
     gy = SENS_Y0 + SENS_GAP
+    p = p.cut(_box(-w / 2 + SENS_LIP, w / 2 - SENS_LIP, SENS_Y0, gy, Z_CAV, SENS_Z1))          # in front: parts room
+    p = p.cut(_box(-w / 2 + SENS_LEDGE, w / 2 - SENS_LEDGE, gy, SENS_Y0 + SENS_POCKET_D, Z_CAV, SENS_Z1))
     c = SENS_CLR
     p = p.cut(_box(-w / 2 - c, w / 2 + c, gy - c, gy + t + c, Z_CAV, SENS_Z1))
     p = p.cut(_cyl_axis(SENS_WIN_D / 2, FRONT_WALL + 2, cq.Vector(SENS_WIN_X, P_D0 - 1, SENS_WIN_Z),
@@ -288,9 +318,10 @@ def body():
     # weight pocket
     for x0, x1, wy0, wy1, wz1 in (W_POCKET, W_FRONT):
         p = p.cut(_box(x0, x1, wy0, wy1, Z_CAV, wz1))
-    # heat-set inserts for the base screws
+    # heat-set inserts for the base screws, with a tip relief beyond each
     for x, y in BASE_SCREWS:
         p = p.cut(_zcyl(x, y, BS_INSERT_D, BASE_T - 0.01, BASE_T + BS_INSERT_L))
+        p = p.cut(_zcyl(x, y, hw.TIP_RELIEF_D, BASE_T, BASE_T + BS_INSERT_L + hw.TIP_RELIEF_L))
     return p
 
 
@@ -308,13 +339,20 @@ def base():
             pl = pl.union(_box(gx - TUN_W / 2 + 0.2, gx + TUN_W / 2 - 0.2, yt - SR_TOOTH / 2, yt + SR_TOOTH / 2,
                                BASE_T - 0.01, BASE_T + SR_H / 2 + SR_BITE / 2))
     for x, y in BASE_SCREWS:
-        pl = pl.cut(_zcyl(x, y, BS_CLR_D, -1, BASE_T + 1))
-        h = (BS_CSK_D - BS_CLR_D) / 2
-        pl = pl.cut(cq.Workplane(obj=cq.Solid.makeCone(BS_CSK_D / 2 + 0.5, BS_CLR_D / 2, h + 0.5,
-                                                        cq.Vector(x, y, -0.5), cq.Vector(0, 0, 1))))
+        pl = pl.cut(base_screw_hole(x, y))
     for x, y in feet():
         pl = pl.cut(_zcyl(x, y, FOOT_D, -1, FOOT_H))
     return pl
+
+
+def base_screw_hole(x, y):
+    """Button-head seat through the base: clearance hole, flat counterbore from the underside, and two stacked
+    bridge layers (a slot the clearance-hole width, then a square), so the counterbore's roof prints without supports
+    with the base on its underside."""
+    c, dc, hc, lay = BS_CLR_D, BS_CBORE_D, BS_CBORE_H, hw.BRIDGE_LAYER
+    h = _zcyl(x, y, c, -1, BASE_T + 1).union(_zcyl(x, y, dc, -1, hc))
+    h = h.union(_box(x - dc / 2, x + dc / 2, y - c / 2, y + c / 2, hc - 0.01, hc + lay))
+    return h.union(_box(x - c / 2, x + c / 2, y - c / 2, y + c / 2, hc - 0.01, hc + 2 * lay))
 
 
 def build():

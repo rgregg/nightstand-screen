@@ -9,6 +9,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import board as b  # noqa: E402
 import enclosure as e  # noqa: E402
+import hardware as hw  # noqa: E402
 import plinth as pl  # noqa: E402
 import slab as s  # noqa: E402
 
@@ -75,6 +76,29 @@ def test_screws_reach_inserts(asm):
         assert t > 0
         assert abs((start + d * t).y) < pl.P_D1 and abs((start + d * t).x) < pl.P_W / 2
         assert pl.BITE >= 5.0 and pl.SCREW_L <= 12.0
+    # M3x12 button head (ISO 7380): the head fits the counterbore with a flat seat, and there is >= 2 mm of plastic
+    # between the seat and the slot floor
+    assert pl.CBORE_D >= hw.BH_HEAD_D + 0.4
+    assert pl.SCREW_L - pl.BITE - pl.SLOT_CLR >= hw.MIN_UNDER_HEAD
+    # full thread engagement without bottoming out: the tip runs past the insert (pressed flush with the tongue's
+    # bottom face) and stops >= 0.5 short of the tip relief's end, with the tongue seated or lifted by SLOT_CLR
+    for gap in (0.0, pl.SLOT_CLR):
+        assert pl.BITE - gap >= hw.INSERT_LEN + 0.5
+        assert pl.BITE + gap <= s.INSERT_L + hw.TIP_RELIEF_L - 0.5
+
+
+def test_tongue_inserts_held(asm):
+    # each tongue insert hole (and tip relief) has >= 1.5 mm of plastic all round
+    back = asm["back"]
+    r = s.INSERT_D / 2 + hw.INSERT_WALL
+    for x in s.INSERT_X:
+        for k in range(16):
+            a = 2 * math.pi * k / 16
+            for yy in (s.TONGUE_Y0 + 0.5, s.TONGUE_Y0 + s.INSERT_L / 2, s.TONGUE_Y0 + s.INSERT_L,
+                       s.TONGUE_Y0 + s.INSERT_L + hw.TIP_RELIEF_L):
+                assert inside(back, pl.to_desk_pt((x + r * math.cos(a), yy, s.INSERT_Z + r * math.sin(a)))), (x, k)
+        assert not inside(back, pl.to_desk_pt((x, s.TONGUE_Y0 + s.INSERT_L + hw.TIP_RELIEF_L - 0.2, s.INSERT_Z)))
+        assert inside(back, pl.to_desk_pt((x, s.TONGUE_Y0 + s.INSERT_L + hw.TIP_RELIEF_L + 0.5, s.INSERT_Z)))
 
 
 def test_cable_path_clear(cable_asm):
@@ -164,7 +188,7 @@ def test_weight_pocket_closed(asm):
 def test_sensor_window_light_tight(asm):
     # straight lines from points on the screen opening to the sensor pocket interior all pass through solid
     parts = list(asm.values())
-    sx = pl.SENS_BOARD[0] - 2 * pl.SENS_LEDGE
+    sx = pl.SENS_BOARD[0] - 2 * pl.SENS_LIP
     y0 = pl.SENS_Y0
     targets = [cq.Vector(x, y0 + pl.SENS_POCKET_D / 2, z) for x in (-sx / 3, 0, sx / 3)
                for z in (pl.BASE_T + 1.0, pl.SENS_WIN_Z, pl.SENS_Z1 - 1.0)]

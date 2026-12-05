@@ -14,6 +14,7 @@ import cadquery as cq
 
 import board as b
 import bezel_test_plate as tp
+import hardware as hw
 
 CLR, WALL = 0.3, 2.4
 SIDE_BAY, BOTTOM_BAY = 11.0, 11.0
@@ -71,7 +72,7 @@ TONGUE_D = 10.0
 TONGUE_GAP = 0.2
 TONGUE_Y1 = OY0                              # top of the tongue = slab bottom face
 TONGUE_Y0 = OY0 - TONGUE_D
-INSERT_D, INSERT_L = 4.0, 6.0
+INSERT_D, INSERT_L = hw.INSERT_HOLE_D, hw.INSERT_HOLE_L   # M3 x 5 mm OD heat-set inserts (hardware.py)
 INSERT_X = (b.CX - 27.0, b.CX + 27.0)      # >= 2 mm of wall from the channel
 INSERT_Z = (TONGUE_Z0 + TONGUE_Z1) / 2
 TONGUE = (TONGUE_X1 - TONGUE_X0, TONGUE_D, TONGUE_Z1 - TONGUE_Z0)
@@ -158,6 +159,10 @@ def back():
         s = s.cut(_box(CHAN_X0, CHAN_X1, TONGUE_Y0 - 1, TONGUE_Y1, TONGUE_Z0 - 1, CHAN_Z0 + 0.01))
     for x in INSERT_X:
         s = s.cut(cq.Workplane(obj=cq.Solid.makeCylinder(INSERT_D / 2, INSERT_L + 0.01,
+                                                         cq.Vector(x, TONGUE_Y0 - 0.01, INSERT_Z),
+                                                         cq.Vector(0, 1, 0))))
+        # screw-tip relief past the insert
+        s = s.cut(cq.Workplane(obj=cq.Solid.makeCylinder(hw.TIP_RELIEF_D / 2, INSERT_L + hw.TIP_RELIEF_L,
                                                          cq.Vector(x, TONGUE_Y0 - 0.01, INSERT_Z),
                                                          cq.Vector(0, 1, 0))))
     return s
