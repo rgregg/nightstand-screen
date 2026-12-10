@@ -1,0 +1,223 @@
+#include "ui/ui.h"
+
+#include <deque>
+#include <vector>
+
+#include "core/protocol.h"
+#include "ui/ui_internal.h"
+
+namespace {
+
+PanelState* g_st = nullptr;
+UiSend g_send = nullptr;
+std::deque<std::string> g_keep;       // strings referenced by the shown screen
+std::deque<std::string> g_keep_next;  // strings for the screen being built
+bool g_building = false;
+bool g_built = false;
+bool g_force = false;
+uint32_t g_built_rev = 0;
+uint32_t g_clock_rev = 0;
+std::string g_built_page;
+lv_obj_t* g_offline = nullptr;
+lv_obj_t* g_status = nullptr;
+std::string g_status_text;
+// The screen identity (page and title) and when it appeared; a rebuild of the same screen keeps it.
+std::string g_screen_key;
+std::string g_building_title;
+uint32_t g_screen_ms = 0;
+bool g_header = false;
+bool g_building_header = false;
+std::vector<lv_obj_t*> g_nav_hits;
+
+bool touch_down() {
+  lv_indev_t* indev = lv_indev_get_next(nullptr);
+  return indev != nullptr && lv_indev_get_state(indev) == LV_INDEV_STATE_PRESSED;
+}
+
+bool is_list(const std::string& p) { return p == "cardGrid" || p == "cardGrid2" || p == "cardEntities"; }
+
+const NavButton* nav_for(lv_dir_t dir) {
+  const std::string& p = g_st->page();
+  const NavButton* prev = nullptr;
+  const NavButton* next = nullptr;
+  if (p == "cardThermo") {
+    prev = &g_st->thermo().prev;
+    next = &g_st->thermo().next;
+  } else if (p.rfind("card", 0) == 0) {
+    prev = &g_st->list().prev;
+    next = &g_st->list().next;
+  } else {
+    return nullptr;
+  }
+  return dir == LV_DIR_LEFT ? next : (dir == LV_DIR_RIGHT ? prev : nullptr);
+}
+
+void gesture_cb(lv_event_t*) {
+  lv_indev_t* indev = lv_indev_active();
+  if (indev == nullptr) return;
+  const NavButton* nav = nav_for(lv_indev_get_gesture_dir(indev));
+  if (nav != nullptr && !nav->entity.empty()) {
+    lv_indev_wait_release(indev);
+    ui::send(ev_button(nav->entity, "button"));
+  }
+}
+
+void build_startup(lv_obj_t* scr) {
+  lv_obj_t* t = ui_label(scr, ui_font_medium(S(28)), theme_text(), "Waiting for Home Assistant");
+  lv_obj_align(t, LV_ALIGN_CENTER, 0, -S(20));
+  g_status = ui_label(scr, ui_font(S(16)), theme_text_dim(), g_status_text.c_str());
+  lv_obj_align(g_status, LV_ALIGN_CENTER, 0, S(24));
+}
+
+void build_unsupported(lv_obj_t* scr) {
+  const CardList& l = g_st->list();
+  ui::build_title_bar(scr, l.title, l.prev, l.next);
+  std::string msg = g_st->page() + " is not supported on this panel yet";
+  lv_obj_t* t = ui_label(scr, ui_font(S(18)), theme_text_dim(), msg.c_str());
+  lv_obj_align(t, LV_ALIGN_CENTER, 0, S(10));
+}
+
+void rebuild() {
+  const std::string page = g_st->page();
+  theme_set_background(g_st->dimmode().bg);
+
+  lv_obj_t* old = lv_screen_active();
+  lv_obj_t* scr = lv_obj_create(nullptr);
+  lv_obj_remove_style_all(scr);
+  lv_obj_set_style_bg_color(scr, theme_bg(), 0);
+  lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+  lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_event_cb(scr, gesture_cb, LV_EVENT_GESTURE, nullptr);
+
+  if (page != "cardThermo") ui::thermo_page_left();
+  g_building = true;
+  g_keep_next.clear();
+  g_status = nullptr;
+  g_nav_hits.clear();
+  g_building_header = false;
+  g_building_title.clear();
+  if (page == "screensaver") {
+    ui::build_screensaver(scr);
+  } else if (is_list(page)) {
+    ui::build_card_list(scr);
+  } else if (page == "cardThermo") {
+    ui::build_thermo(scr);
+  } else if (page == "popupLight") {
+    ui::build_popup_light(scr);
+  } else if (page == "popupShutter") {
+    ui::build_popup_shutter(scr);
+  } else if (page == "popupNotify") {
+    ui::build_notify(scr);
+  } else if (page.rfind("card", 0) == 0) {
+    build_unsupported(scr);
+  } else {
+    build_startup(scr);
+  }
+  g_building = false;
+  // The home/back touch areas win over anything the page drew near them.
+  for (lv_obj_t* hit : g_nav_hits) lv_obj_move_foreground(hit);
+  g_nav_hits.clear();
+  g_header = g_building_header;
+  const std::string key = page + "\n" + g_building_title;
+  if (key != g_screen_key) {
+    g_screen_key = key;
+    g_screen_ms = lv_tick_get();
+  }
+
+  lv_screen_load(scr);
+  if (old != nullptr && old != scr) lv_obj_delete(old);
+  g_keep.swap(g_keep_next);
+  g_keep_next.clear();
+
+  g_built = true;
+  g_force = false;
+  g_built_rev = g_st->revision();
+  g_clock_rev = g_st->clock_revision();
+  g_built_page = page;
+}
+
+}  // namespace
+
+namespace ui {
+
+PanelState& state() { return *g_st; }
+
+void send(const std::string& ev) {
+  if (g_send != nullptr) g_send(ev);
+}
+
+const char* keep(const std::string& s) {
+  auto& q = g_building ? g_keep_next : g_keep;
+  q.push_back(s);
+  return q.back().c_str();
+}
+
+void request_rebuild() { g_force = true; }
+
+void note_nav_hit(lv_obj_t* hit) { g_nav_hits.push_back(hit); }
+
+void note_header(const std::string& title) {
+  g_building_header = true;
+  g_building_title = title;
+}
+
+std::string item_name(const std::string& entity) {
+  for (const auto& it : g_st->list().items) {
+    if (it.entity == entity) return it.name;
+  }
+  return "";
+}
+
+}  // namespace ui
+
+void ui_init(PanelState* state, UiSend send) {
+  g_st = state;
+  g_send = send;
+  lv_indev_t* indev = lv_indev_get_next(nullptr);
+  if (indev != nullptr) lv_indev_set_long_press_time(indev, 600);
+
+  g_offline = ui_icon(lv_layer_top(), S(22), mdi::kCloudOff, lv_color_make(0xF4, 0x43, 0x36));
+  lv_obj_align(g_offline, LV_ALIGN_TOP_RIGHT, -8, 4);
+  lv_obj_add_flag(g_offline, LV_OBJ_FLAG_HIDDEN);
+  rebuild();
+}
+
+namespace {
+void render(uint32_t now_ms, bool even_under_finger) {
+  if (g_st == nullptr) return;
+  const bool changed = g_force || g_st->revision() != g_built_rev;
+  const bool new_page = g_st->page() != g_built_page;
+  if (changed && (g_st->ready() || !g_built) && (new_page || g_force || even_under_finger || !touch_down())) {
+    rebuild();
+  } else if (g_st->clock_revision() != g_clock_rev) {
+    g_clock_rev = g_st->clock_revision();
+    if (g_built_page == "screensaver") ui::update_screensaver_clock();
+    if (ui::home_shown()) ui::update_home_clock();
+  }
+  ui::thermo_loop(now_ms);  // a pending setpoint is sent even after leaving the page
+  if (g_built_page == "popupNotify") ui::notify_loop(now_ms);
+}
+}  // namespace
+
+void ui_render(uint32_t now_ms) { render(now_ms, false); }
+
+void ui_render_now(uint32_t now_ms) { render(now_ms, true); }
+
+bool ui_header_shown() { return g_header; }
+
+uint32_t ui_screen_shown_ms() { return g_screen_ms; }
+
+void ui_set_offline(bool offline) {
+  if (g_offline == nullptr) return;
+  if (offline) {
+    lv_obj_remove_flag(g_offline, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_add_flag(g_offline, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+void ui_set_status_line(const std::string& text) {
+  if (text == g_status_text) return;
+  g_status_text = text;
+  if (g_status != nullptr) lv_label_set_text(g_status, text.c_str());
+}

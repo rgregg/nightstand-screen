@@ -1,0 +1,22 @@
+#pragma once
+#include <string>
+#include <string_view>
+
+#include "core/panel_config.h"
+
+// Wi-Fi + MQTT + SNTP on its own task, so the UI loop never waits on the network.
+// net_loop() (main task) delivers received CustomSend payloads to on_payload.
+void net_begin(const PanelConfig& cfg, void (*on_payload)(std::string_view));
+void net_loop();
+bool net_mqtt_connected();
+bool net_wifi_connected();
+// Increments every time a new MQTT session comes up.
+uint32_t net_session();
+void net_publish_event(const std::string& ev);  // wraps as {"CustomRecv":...}
+// Call before net_begin. Without a light sensor no lux entity is announced to HA
+// and net_publish_lux is ignored.
+void net_set_lux_sensor_present(bool present);
+void net_publish_lux(float lux);
+// The backlight duty actually applied (0-255); call every pass. Published as a % sensor, debounced.
+void net_report_backlight(uint8_t duty);
+std::string net_ip();

@@ -1,0 +1,212 @@
+#include <unity.h>
+
+#include "core/backlight_report.h"
+#include "core/lux_report.h"
+#include "core/panel_config.h"
+#include "core/web_guard.h"
+
+void setUp() {}
+void tearDown() {}
+
+namespace {
+PanelConfig good() {
+  PanelConfig c;
+  c.wifi_ssid = "net";
+  c.mqtt_host = "broker";
+  c.panel = "nightstand_left";
+  c.admin_pass = "admin-secret";
+  return c;
+}
+}  // namespace
+
+static void test_panel_name_rules() {
+  PanelConfig c = good();
+  TEST_ASSERT_FALSE(validate(c).has_value());
+  for (const char* bad : {"", "a/b", "a+b", "a#b", "a b", "123456789012345678901234567890123"}) {
+    c.panel = bad;
+    TEST_ASSERT_TRUE_MESSAGE(validate(c).has_value(), bad);
+  }
+  c.panel = "12345678901234567890123456789012";  // 32 chars is fine
+  TEST_ASSERT_FALSE(validate(c).has_value());
+}
+
+static void test_topics() {
+  PanelConfig c = good();
+  TEST_ASSERT_EQUAL_STRING("cmnd/nightstand_left/CustomSend", send_topic(c).c_str());
+  TEST_ASSERT_EQUAL_STRING("tele/nightstand_left/RESULT", recv_topic(c).c_str());
+  TEST_ASSERT_EQUAL_STRING("tele/nightstand_left/LWT", lwt_topic(c).c_str());
+}
+
+static void test_requires_ssid_and_host() {
+  PanelConfig c = good();
+  c.wifi_ssid = "";
+  TEST_ASSERT_TRUE(validate(c).has_value());
+  c = good();
+  c.mqtt_host = "";
+  TEST_ASSERT_TRUE(validate(c).has_value());
+  c = good();
+  c.mqtt_port = 0;
+  TEST_ASSERT_TRUE(validate(c).has_value());
+}
+
+static void test_merge_keeps_blank_passwords() {
+  PanelConfig stored = good();
+  stored.wifi_pass = "old-wifi";
+  stored.mqtt_pass = "old-mqtt";
+  PanelConfig form = good();
+  form.wifi_pass = "";
+  form.mqtt_pass = "new-mqtt";
+  PanelConfig merged = merge_form(stored, form);
+  TEST_ASSERT_EQUAL_STRING("old-wifi", merged.wifi_pass.c_str());
+  TEST_ASSERT_EQUAL_STRING("new-mqtt", merged.mqtt_pass.c_str());
+}
+
+static void test_admin_password_required() {
+  PanelConfig c = good();
+  c.admin_pass = "";
+  TEST_ASSERT_TRUE(validate(c).has_value());
+  c.admin_pass = "short";
+  TEST_ASSERT_TRUE(validate(c).has_value());  // at least 8 characters
+}
+
+static void test_merge_keeps_blank_admin_password() {
+  PanelConfig stored = good();
+  PanelConfig form = good();
+  form.admin_pass = "";
+  TEST_ASSERT_EQUAL_STRING("admin-secret", merge_form(stored, form).admin_pass.c_str());
+}
+
+static void test_host_change_requires_mqtt_password() {
+  PanelConfig stored = good();
+  stored.mqtt_user = "panel";
+  stored.mqtt_pass = "old-mqtt";
+  PanelConfig form = stored;
+  form.mqtt_host = "elsewhere";
+  form.mqtt_pass = "";
+  PanelConfig merged = merge_form(stored, form);
+  TEST_ASSERT_EQUAL_STRING("", merged.mqtt_pass.c_str());
+  TEST_ASSERT_TRUE(validate(merged).has_value());  // a user with no password is refused
+  form.mqtt_pass = "new-mqtt";
+  TEST_ASSERT_EQUAL_STRING("new-mqtt", merge_form(stored, form).mqtt_pass.c_str());
+}
+
+static void test_ssid_change_drops_wifi_password() {
+  PanelConfig stored = good();
+  stored.wifi_pass = "old-wifi";
+  PanelConfig form = stored;
+  form.wifi_ssid = "other-net";
+  form.wifi_pass = "";
+  TEST_ASSERT_EQUAL_STRING("", merge_form(stored, form).wifi_pass.c_str());
+}
+
+static void test_origin_check() {
+  // No Origin/Referer (curl, some form posts): allowed; digest auth still applies.
+  TEST_ASSERT_TRUE(origin_allowed("", "nightstand.test", "nightstand.test"));
+  TEST_ASSERT_TRUE(origin_allowed("http://nightstand.test", "nightstand.test", "nightstand.test"));
+  TEST_ASSERT_TRUE(origin_allowed("http://nightstand.test/config", "nightstand.test", "nightstand.test"));
+  TEST_ASSERT_TRUE(origin_allowed("http://Nightstand.Local:80/x", "nightstand.local:80", "nightstand.test"));
+  TEST_ASSERT_FALSE(origin_allowed("http://evil.example", "nightstand.test", "nightstand.test"));
+  TEST_ASSERT_FALSE(origin_allowed("http://nightstand.test.evil.example/", "nightstand.test", "nightstand.test"));
+  TEST_ASSERT_FALSE(origin_allowed("null", "nightstand.test", "nightstand.test"));
+  TEST_ASSERT_FALSE(origin_allowed("http://nightstand.test:8080", "nightstand.test", "nightstand.test"));
+}
+
+static void test_setup_form_model_has_no_secrets() {
+  PanelConfig stored = good();
+  stored.wifi_pass = "old-wifi";
+  stored.mqtt_user = "panel";
+  stored.mqtt_pass = "old-mqtt";
+  PanelConfig m = setup_form_model(stored);
+  TEST_ASSERT_EQUAL_STRING("", m.wifi_pass.c_str());
+  TEST_ASSERT_EQUAL_STRING("", m.mqtt_pass.c_str());
+  TEST_ASSERT_EQUAL_STRING("", m.admin_pass.c_str());
+  TEST_ASSERT_EQUAL_STRING("net", m.wifi_ssid.c_str());  // non-secret fields may prefill
+}
+
+static void test_setup_save_never_keeps_stored_passwords() {
+  PanelConfig stored = good();
+  stored.wifi_pass = "old-wifi";
+  stored.mqtt_user = "panel";
+  stored.mqtt_pass = "old-mqtt";
+  PanelConfig form = stored;
+  form.wifi_pass = form.mqtt_pass = form.admin_pass = "";
+  PanelConfig out = apply_form(FormMode::Setup, stored, form);
+  TEST_ASSERT_EQUAL_STRING("", out.wifi_pass.c_str());
+  TEST_ASSERT_EQUAL_STRING("", out.mqtt_pass.c_str());
+  TEST_ASSERT_EQUAL_STRING("", out.admin_pass.c_str());
+  TEST_ASSERT_TRUE(validate(out).has_value());
+  PanelConfig sta = apply_form(FormMode::Authenticated, stored, form);
+  TEST_ASSERT_EQUAL_STRING("old-mqtt", sta.mqtt_pass.c_str());
+}
+
+static uint32_t g_seq = 0;
+static uint32_t seq_rand() { return g_seq++ * 2654435761u; }
+
+static void test_ap_passphrase() {
+  const std::string a = make_ap_passphrase(seq_rand);
+  const std::string b = make_ap_passphrase(seq_rand);
+  TEST_ASSERT_EQUAL(8, a.size());
+  TEST_ASSERT_TRUE(a != b);
+  for (char ch : a + b) {
+    TEST_ASSERT_TRUE_MESSAGE((ch >= 'a' && ch <= 'z') || (ch >= '2' && ch <= '9'), "unexpected character");
+    TEST_ASSERT_TRUE(ch != 'l' && ch != 'o');
+  }
+}
+
+static void test_lux_report_cadence() {
+  LuxReport r;
+  TEST_ASSERT_TRUE(r.should_publish(5.0f, 0));       // first value always goes out
+  TEST_ASSERT_FALSE(r.should_publish(5.2f, 1000));   // < 10% change, < 30 s
+  TEST_ASSERT_TRUE(r.should_publish(5.6f, 2000));    // > 10% change
+  TEST_ASSERT_FALSE(r.should_publish(5.6f, 20000));
+  TEST_ASSERT_TRUE(r.should_publish(5.6f, 32000));   // 30 s since the last publish
+  TEST_ASSERT_FALSE(r.should_publish(0.0f + 5.6f, 33000));
+  LuxReport z;
+  TEST_ASSERT_TRUE(z.should_publish(0.0f, 0));
+  TEST_ASSERT_FALSE(z.should_publish(0.0f, 1000));   // zero to zero is no change
+  TEST_ASSERT_TRUE(z.should_publish(0.2f, 2000));    // leaving zero is a change
+}
+
+static void test_backlight_pct() {
+  TEST_ASSERT_EQUAL_UINT8(0, backlight_pct(0));
+  TEST_ASSERT_EQUAL_UINT8(1, backlight_pct(1));     // on is never reported as 0
+  TEST_ASSERT_EQUAL_UINT8(8, backlight_pct(20));
+  TEST_ASSERT_EQUAL_UINT8(50, backlight_pct(128));
+  TEST_ASSERT_EQUAL_UINT8(100, backlight_pct(255));
+}
+
+static void test_backlight_report_cadence() {
+  BacklightReport r;
+  TEST_ASSERT_TRUE(r.should_publish(40, 0));         // first value always goes out
+  TEST_ASSERT_FALSE(r.should_publish(40, 500));      // unchanged
+  TEST_ASSERT_FALSE(r.should_publish(45, 600));      // changed, but within a second of the last publish
+  TEST_ASSERT_FALSE(r.should_publish(52, 900));      // still easing
+  TEST_ASSERT_TRUE(r.should_publish(60, 1000));      // a second on: the current value goes out
+  TEST_ASSERT_FALSE(r.should_publish(60, 2500));     // settled, nothing new
+  TEST_ASSERT_TRUE(r.should_publish(61, 2600));      // one point is enough
+  TEST_ASSERT_FALSE(r.should_publish(61, 30000));
+  TEST_ASSERT_TRUE(r.should_publish(61, 32600));     // 30 s refresh
+  TEST_ASSERT_TRUE(r.should_publish(0, 33600));      // going dark
+  r.reset();
+  TEST_ASSERT_TRUE(r.should_publish(0, 33700));      // new session republishes at once
+}
+
+int main(int, char**) {
+  UNITY_BEGIN();
+  RUN_TEST(test_panel_name_rules);
+  RUN_TEST(test_topics);
+  RUN_TEST(test_requires_ssid_and_host);
+  RUN_TEST(test_merge_keeps_blank_passwords);
+  RUN_TEST(test_lux_report_cadence);
+  RUN_TEST(test_backlight_pct);
+  RUN_TEST(test_backlight_report_cadence);
+  RUN_TEST(test_admin_password_required);
+  RUN_TEST(test_merge_keeps_blank_admin_password);
+  RUN_TEST(test_host_change_requires_mqtt_password);
+  RUN_TEST(test_ssid_change_drops_wifi_password);
+  RUN_TEST(test_origin_check);
+  RUN_TEST(test_setup_form_model_has_no_secrets);
+  RUN_TEST(test_setup_save_never_keeps_stored_passwords);
+  RUN_TEST(test_ap_passphrase);
+  return UNITY_END();
+}

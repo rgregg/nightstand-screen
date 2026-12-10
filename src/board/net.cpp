@@ -1,0 +1,240 @@
+#include "board/net.h"
+
+#include <Arduino.h>
+#include <PubSubClient.h>
+#include <WiFi.h>
+#include <esp_mac.h>
+
+#include <atomic>
+#include <deque>
+#include <mutex>
+
+#include "core/backlight_report.h"
+#include "core/lux_report.h"
+#include "core/protocol.h"
+
+#ifndef NS_FIRMWARE_VERSION
+#define NS_FIRMWARE_VERSION "dev"
+#endif
+
+namespace {
+
+constexpr uint16_t kMqttBuffer = 8192;  // entityUpd lines are long
+constexpr uint32_t kMinBackoffMs = 2000;
+constexpr uint32_t kMaxBackoffMs = 60000;
+constexpr size_t kMaxInbound = 64;
+constexpr size_t kMaxOutbound = 16;
+
+PanelConfig g_cfg;
+void (*g_on_payload)(std::string_view) = nullptr;
+WiFiClient g_tcp;
+PubSubClient g_mqtt(g_tcp);
+std::string g_send_topic, g_recv_topic, g_lwt_topic, g_lux_topic, g_backlight_topic, g_client_id;
+
+std::mutex g_mu;
+std::deque<std::string> g_in;   // net task -> main
+std::deque<std::string> g_out;  // main -> net task (already wrapped)
+bool g_lux_present = false;
+float g_lux = -1.f;
+bool g_lux_new = false;
+
+std::atomic<int> g_backlight_duty{-1};  // -1 until main reports the applied duty
+std::atomic<bool> g_mqtt_up{false};
+std::atomic<bool> g_wifi_up{false};
+std::atomic<uint32_t> g_session{0};
+char g_ip[16] = "";
+
+void on_message(char* topic, uint8_t* payload, unsigned int len) {
+  if (g_send_topic != topic) return;
+  std::lock_guard<std::mutex> lock(g_mu);
+  if (g_in.size() >= kMaxInbound) g_in.pop_front();
+  g_in.emplace_back(reinterpret_cast<const char*>(payload), len);
+}
+
+void drop_outbound() {
+  std::lock_guard<std::mutex> lock(g_mu);
+  g_out.clear();  // taps from before an outage must not fire after it
+}
+
+std::string device_block() {
+  return "\"availability_topic\":\"" + g_lwt_topic +
+         "\",\"payload_available\":\"Online\",\"payload_not_available\":\"Offline\","
+         "\"device\":{\"identifiers\":[\"" + g_cfg.panel + "\"],\"name\":\"" + g_cfg.panel +
+         "\",\"model\":\"ESP32-8048S043 nightstand\",\"sw_version\":\"" NS_FIRMWARE_VERSION "\"}}";
+}
+
+void publish_sensor_discovery(const std::string& id, const char* name, const std::string& state_topic,
+                              const char* extra) {
+  std::string j = "{\"name\":\"" + std::string(name) + "\",\"unique_id\":\"" + id + "\",\"object_id\":\"" + id +
+                  "\",\"state_topic\":\"" + state_topic + "\"," + extra +
+                  "\"state_class\":\"measurement\"," + device_block();
+  g_mqtt.publish(("homeassistant/sensor/" + id + "/config").c_str(), j.c_str(), true);
+}
+
+void publish_discovery() {
+  if (g_lux_present) {
+    publish_sensor_discovery(g_cfg.panel + "_lux", "Illuminance", g_lux_topic,
+                             "\"device_class\":\"illuminance\",\"unit_of_measurement\":\"lx\",");
+  }
+  publish_sensor_discovery(g_cfg.panel + "_brightness", "Backlight", g_backlight_topic,
+                           "\"unit_of_measurement\":\"%\",\"icon\":\"mdi:brightness-percent\",");
+}
+
+bool mqtt_connect() {
+  const char* user = g_cfg.mqtt_user.empty() ? nullptr : g_cfg.mqtt_user.c_str();
+  const char* pass = g_cfg.mqtt_user.empty() ? nullptr : g_cfg.mqtt_pass.c_str();
+  if (!g_mqtt.connect(g_client_id.c_str(), user, pass, g_lwt_topic.c_str(), 0, true, "Offline")) {
+    Serial.printf("[net] mqtt connect failed state=%d\n", g_mqtt.state());
+    return false;
+  }
+  g_mqtt.publish(g_lwt_topic.c_str(), "Online", true);
+  g_mqtt.subscribe(g_send_topic.c_str());
+  publish_discovery();
+  Serial.println("[net] mqtt connected");
+  return true;
+}
+
+void net_task(void*) {
+  uint32_t next_wifi_ms = 0, next_mqtt_ms = 0;
+  uint32_t wifi_backoff = kMinBackoffMs, mqtt_backoff = kMinBackoffMs;
+  bool wifi_started = false;
+  LuxReport lux_report;
+  BacklightReport backlight_report;
+  for (;;) {
+    const uint32_t now = millis();
+    const bool wifi = WiFi.status() == WL_CONNECTED;
+    if (wifi != g_wifi_up.load()) {
+      g_wifi_up = wifi;
+      if (wifi) {
+        snprintf(g_ip, sizeof(g_ip), "%s", WiFi.localIP().toString().c_str());
+        Serial.printf("[net] wifi up %s rssi %d\n", g_ip, WiFi.RSSI());
+        wifi_backoff = kMinBackoffMs;
+        next_mqtt_ms = now;
+      } else {
+        Serial.println("[net] wifi down");
+      }
+    }
+    if (!wifi) {
+      if (g_mqtt_up) g_mqtt_up = false;
+      drop_outbound();
+      if (static_cast<int32_t>(now - next_wifi_ms) >= 0) {
+        if (!wifi_started) {
+          WiFi.mode(WIFI_STA);
+          WiFi.setAutoReconnect(true);
+          WiFi.begin(g_cfg.wifi_ssid.c_str(), g_cfg.wifi_pass.c_str());
+          wifi_started = true;
+        } else {
+          WiFi.reconnect();
+        }
+        next_wifi_ms = now + wifi_backoff;
+        wifi_backoff = std::min(wifi_backoff * 2, kMaxBackoffMs);
+      }
+    } else if (!g_mqtt.connected()) {
+      if (g_mqtt_up) {
+        g_mqtt_up = false;
+        Serial.println("[net] mqtt down");
+      }
+      drop_outbound();
+      if (static_cast<int32_t>(now - next_mqtt_ms) >= 0) {
+        if (mqtt_connect()) {
+          backlight_report.reset();
+          mqtt_backoff = kMinBackoffMs;
+          g_session.fetch_add(1);
+          g_mqtt_up = true;
+        } else {
+          next_mqtt_ms = millis() + mqtt_backoff;
+          mqtt_backoff = std::min(mqtt_backoff * 2, kMaxBackoffMs);
+        }
+      }
+    } else {
+      g_mqtt.loop();
+      std::deque<std::string> out;
+      float lux = -1.f;
+      bool lux_new = false;
+      {
+        std::lock_guard<std::mutex> lock(g_mu);
+        out.swap(g_out);
+        lux = g_lux;
+        lux_new = g_lux_new;
+        g_lux_new = false;
+      }
+      for (const auto& m : out) g_mqtt.publish(g_recv_topic.c_str(), m.c_str());
+      if (lux_new && lux >= 0.f && lux_report.should_publish(lux, millis())) {
+        char buf[16];
+        snprintf(buf, sizeof(buf), "%.2f", lux);
+        g_mqtt.publish(g_lux_topic.c_str(), buf, true);
+      }
+      const int duty = g_backlight_duty.load();
+      if (duty >= 0) {
+        const uint8_t pct = backlight_pct(static_cast<uint8_t>(duty));
+        if (backlight_report.should_publish(pct, millis())) {
+          char buf[8];
+          snprintf(buf, sizeof(buf), "%u", static_cast<unsigned>(pct));
+          g_mqtt.publish(g_backlight_topic.c_str(), buf, true);
+        }
+      }
+    }
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+}
+
+}  // namespace
+
+void net_begin(const PanelConfig& cfg, void (*on_payload)(std::string_view)) {
+  g_cfg = cfg;
+  g_on_payload = on_payload;
+  g_send_topic = send_topic(cfg);
+  g_recv_topic = recv_topic(cfg);
+  g_lwt_topic = lwt_topic(cfg);
+  g_lux_topic = "tele/" + cfg.panel + "/lux";
+  g_backlight_topic = "tele/" + cfg.panel + "/backlight";
+  uint8_t mac[6];
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  char id[32];
+  snprintf(id, sizeof(id), "nightstand-%02x%02x%02x", mac[3], mac[4], mac[5]);
+  g_client_id = id;
+
+  g_mqtt.setServer(g_cfg.mqtt_host.c_str(), g_cfg.mqtt_port);
+  g_mqtt.setBufferSize(kMqttBuffer);
+  g_mqtt.setKeepAlive(30);
+  g_mqtt.setSocketTimeout(5);
+  g_mqtt.setCallback(on_message);
+
+  WiFi.setHostname(id);
+  configTzTime(cfg.tz.c_str(), "pool.ntp.org", "time.nist.gov");
+  xTaskCreatePinnedToCore(net_task, "net", 8192, nullptr, 1, nullptr, 0);
+}
+
+void net_loop() {
+  std::deque<std::string> in;
+  {
+    std::lock_guard<std::mutex> lock(g_mu);
+    in.swap(g_in);
+  }
+  if (g_on_payload == nullptr) return;
+  for (const auto& p : in) g_on_payload(p);
+}
+
+bool net_mqtt_connected() { return g_mqtt_up.load(); }
+bool net_wifi_connected() { return g_wifi_up.load(); }
+uint32_t net_session() { return g_session.load(); }
+
+void net_publish_event(const std::string& ev) {
+  if (!g_mqtt_up) return;  // dropped, never queued across an outage
+  std::lock_guard<std::mutex> lock(g_mu);
+  if (g_out.size() >= kMaxOutbound) g_out.pop_front();
+  g_out.push_back(wrap_custom_recv(ev));
+}
+
+void net_set_lux_sensor_present(bool present) { g_lux_present = present; }
+
+void net_publish_lux(float lux) {
+  if (!g_lux_present) return;
+  std::lock_guard<std::mutex> lock(g_mu);
+  g_lux = lux;
+  g_lux_new = true;
+}
+
+void net_report_backlight(uint8_t duty) { g_backlight_duty = duty; }
+
+std::string net_ip() { return g_ip; }

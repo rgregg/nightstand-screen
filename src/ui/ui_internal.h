@@ -1,0 +1,57 @@
+#pragma once
+// Shared between the page builders. Not part of the UI's public interface.
+#include <lvgl.h>
+
+#include <cstdint>
+#include <string>
+
+#include "core/layout.h"
+#include "core/page_model.h"
+#include "ui/theme.h"
+#include "ui/ui.h"
+
+namespace ui {
+
+PanelState& state();
+void send(const std::string& ev);
+// Keeps a string alive until the page is rebuilt; for event user data.
+const char* keep(const std::string& s);
+// Asks for a rebuild on the next ui_render (after a local change such as closing a popup).
+void request_rebuild();
+
+// Title bar with the card's prev/next arrows as tiles (EU height kTitleH, core/layout.h).
+void build_title_bar(lv_obj_t* scr, const std::string& title, const NavButton& prev, const NavButton& next);
+// Title bar for a popup: a back button that closes it, and the entity's name.
+void build_popup_bar(lv_obj_t* scr, const std::string& title, const char* exit_entity);
+// A header nav tile (kNavTile, or its mirror on the right) with an icon, plus an invisible touch
+// area from the tile out to the panel's top corner and down to the body. Returns the tile.
+lv_obj_t* make_nav_tile(lv_obj_t* scr, bool left, uint32_t icon, lv_color_t color, lv_event_cb_t cb, const void* user);
+// Called by make_nav_tile and make_title while a page is built: the nav touch areas are raised over
+// the page's content once it is built, and a page with a title has the header's dead band.
+void note_nav_hit(lv_obj_t* hit);
+void note_header(const std::string& title);
+// A title centred in the title bar.
+lv_obj_t* make_title(lv_obj_t* scr, const std::string& title);
+// Name of the card item with this entity id (for popup titles), or "".
+std::string item_name(const std::string& entity);
+
+// A rounded, clickable button. `user` is passed to cb as event user data.
+lv_obj_t* make_button(lv_obj_t* parent, int x, int y, int w, int h, lv_event_cb_t cb, const void* user);
+
+// Page builders. `scr` is a fresh, empty screen.
+void build_screensaver(lv_obj_t* scr);
+void update_screensaver_clock();
+void build_card_list(lv_obj_t* scr);
+// True while the shown card is the home page (a lone cardGrid drawn with the clock).
+bool home_shown();
+void update_home_clock();
+void build_thermo(lv_obj_t* scr);
+void thermo_loop(uint32_t now_ms);
+// Closes the climate mode screen when another page replaces the thermostat.
+void thermo_page_left();
+void build_popup_light(lv_obj_t* scr);
+void build_popup_shutter(lv_obj_t* scr);
+void build_notify(lv_obj_t* scr);
+void notify_loop(uint32_t now_ms);
+
+}  // namespace ui

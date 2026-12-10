@@ -1,0 +1,12 @@
+.pio/
+.superpowers/
+.vscode/
+*.bin
+__pycache__/
+*.pyc
+# pioarduino HybridCompile artifacts
+.dummy/
+CMakeLists.txt
+dependencies.lock
+managed_components/
+sdkconfig.*

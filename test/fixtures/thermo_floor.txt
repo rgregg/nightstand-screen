@@ -1,0 +1,2 @@
+pageType~cardThermo
+entityUpd~Heated Floors~button~navigate.Rz3OhqM5ly~~65535~Bedroom AC~Press~button~navigate.3pMGLcSGpd~~65535~Bedroom~Press~iid.mI03U168ka~78 °F~0~Idle\n(Off)~450~950~5~~~~~~~~~~35921~1~off~~~~~~~~~~64512~0~heat~~~~~~~~~Currently~State~Operation~~~1

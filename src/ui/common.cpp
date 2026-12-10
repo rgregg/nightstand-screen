@@ -1,0 +1,110 @@
+// Title bars and buttons shared by the pages.
+#include "core/protocol.h"
+#include "ui/ui_internal.h"
+
+namespace ui {
+
+namespace {
+
+void nav_cb(lv_event_t* e) {
+  const char* entity = static_cast<const char*>(lv_event_get_user_data(e));
+  send(ev_button(entity, "button"));
+}
+
+void popup_exit_cb(lv_event_t* e) {
+  const std::string exit_entity = static_cast<const char*>(lv_event_get_user_data(e));
+  if (exit_entity == "popupNotify") {
+    send(ev_button(exit_entity, "bExit"));
+  } else {
+    // The Nextion sends "<popup>,bExit", but the add-on answers bExit by popping its
+    // card history, so closing a popup would jump to the previously visited card.
+    // renderCurrentPage keeps the card and ends the add-on's popup updates.
+    send(ev_render_current_page());
+  }
+  // Show the card again at once; the add-on answers with the page to show.
+  state().close_detail();
+  request_rebuild();
+}
+
+void nav_button(lv_obj_t* scr, const NavButton& n, bool left) {
+  if (n.entity.empty()) return;
+  make_nav_tile(scr, left, n.icon, rgb565_to_lv(n.color), nav_cb, keep(n.entity));
+}
+
+// The touch area presses and releases its tile, so the tile shows the pressed colour.
+void nav_hit_cb(lv_event_t* e) {
+  lv_obj_t* tile = static_cast<lv_obj_t*>(lv_event_get_user_data(e));
+  if (lv_event_get_code(e) == LV_EVENT_PRESSED) {
+    lv_obj_add_state(tile, LV_STATE_PRESSED);
+  } else {
+    lv_obj_remove_state(tile, LV_STATE_PRESSED);
+  }
+}
+
+}  // namespace
+
+lv_obj_t* make_button(lv_obj_t* parent, int x, int y, int w, int h, lv_event_cb_t cb, const void* user) {
+  lv_obj_t* b = lv_obj_create(parent);
+  lv_obj_remove_style_all(b);
+  lv_obj_set_pos(b, x, y);
+  lv_obj_set_size(b, w, h);
+  lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_set_style_radius(b, S(10), 0);
+  lv_obj_set_style_bg_color(b, theme_surface(), 0);
+  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+  lv_obj_set_style_bg_color(b, lv_color_make(0x50, 0x55, 0x5A), LV_STATE_PRESSED);
+  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_STATE_PRESSED);
+  if (cb != nullptr) lv_obj_add_event_cb(b, cb, LV_EVENT_SHORT_CLICKED, const_cast<void*>(user));
+  return b;
+}
+
+lv_obj_t* make_nav_tile(lv_obj_t* scr, bool left, uint32_t icon, lv_color_t color, lv_event_cb_t cb, const void* user) {
+  const int w = S(kNavTile.w), h = S(kNavTile.h), y = S(kNavTile.y);
+  const int x = left ? X(kNavTile.x) : X(kEuWidth - kNavTile.x) - w;
+  // Touch area: from the panel's side and top edges to 24 px past the tile, down to kNavHitBottom
+  // (the dead band under it takes no taps; core/layout.h).
+  const int panel_w = 2 * kSideMargin + S(kEuWidth);
+  const int hit_w = X(kNavTile.x) + w + S(16), hit_h = S(kNavHitBottom);
+  lv_obj_t* hit = lv_obj_create(scr);
+  lv_obj_remove_style_all(hit);
+  const int hit_x = left ? 0 : panel_w - hit_w;
+  lv_obj_set_pos(hit, hit_x, 0);
+  lv_obj_set_size(hit, hit_w, hit_h);
+  lv_obj_remove_flag(hit, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(hit, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(hit, cb, LV_EVENT_SHORT_CLICKED, const_cast<void*>(user));
+
+  lv_obj_t* tile = make_button(hit, x - hit_x, y, w, h, nullptr, nullptr);
+  lv_obj_remove_flag(tile, LV_OBJ_FLAG_CLICKABLE);  // the touch area takes the taps
+  lv_obj_add_event_cb(hit, nav_hit_cb, LV_EVENT_PRESSED, tile);
+  lv_obj_add_event_cb(hit, nav_hit_cb, LV_EVENT_RELEASED, tile);
+  lv_obj_add_event_cb(hit, nav_hit_cb, LV_EVENT_PRESS_LOST, tile);
+  lv_obj_center(ui_icon(tile, S(32), icon, color));
+  note_nav_hit(hit);
+  return tile;
+}
+
+lv_obj_t* make_title(lv_obj_t* scr, const std::string& title) {
+  note_header(title);
+  const lv_font_t* font = ui_font_medium(S(22));
+  lv_obj_t* t = ui_label(scr, font, theme_text(), title.c_str());
+  lv_obj_set_width(t, S(320));
+  lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+  lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_align(t, LV_ALIGN_TOP_MID, 0, kTitleMidY - lv_font_get_line_height(font) / 2);
+  return t;
+}
+
+void build_title_bar(lv_obj_t* scr, const std::string& title, const NavButton& prev, const NavButton& next) {
+  make_title(scr, title);
+  nav_button(scr, prev, true);
+  nav_button(scr, next, false);
+}
+
+void build_popup_bar(lv_obj_t* scr, const std::string& title, const char* exit_entity) {
+  make_nav_tile(scr, true, mdi::kChevronLeft, theme_text(), popup_exit_cb, exit_entity);
+  make_title(scr, title);
+}
+
+}  // namespace ui

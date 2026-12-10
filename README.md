@@ -1,0 +1,66 @@
+# nightstand-screen
+
+Firmware for a Sunton ESP32-8048S043C (ESP32-S3, 800x480 RGB panel, GT911 touch) that acts as an
+[NSPanel Lovelace UI](https://github.com/joBr99/nspanel-lovelace-ui) panel over MQTT, so the add-on and its
+editor drive the screen unchanged. A VEML7700 light sensor sets the backlight, fully dark in a dark room.
+At power-on the backlight starts at the readable floor (8%) and waits up to 5 s for the sensor's first reading,
+then goes off (dark room) or eases up; without a sensor it eases up to the add-on's level.
+
+Status: early bring-up. See [docs/design.md](docs/design.md) and [docs/plan.md](docs/plan.md).
+
+The 3D-printed enclosure (a screen "slab" on a weighted plinth) is modelled in CadQuery under `enclosure/`.
+To build one, follow the [assembly guide](docs/assembly/README.md).
+
+## Build
+
+```sh
+pio test -e native-tests   # portable core, unit tests
+pio run -e nightstand      # firmware
+```
+
+## OTA update
+
+Once the board is on the LAN, flash new builds over Wi-Fi with `scripts/ota_upload.py`. It does the digest
+auth itself (GETs `/update` for the challenge first, since an empty unauthenticated POST resets the board) and
+needs the admin password you set in the setup portal. It never takes the password on the command line; give it
+either a file whose first line is the password, or the `NIGHTSTAND_ADMIN_PASSWORD` environment variable
+(`NIGHTSTAND_ADMIN_TOKEN` is accepted too):
+
+```sh
+pio run -e nightstand
+python3 scripts/ota_upload.py --password-file ~/.nightstand-admin <board-ip> .pio/build/nightstand/firmware.bin
+# or, with the password already in the environment (from a password manager or secret store):
+NIGHTSTAND_ADMIN_PASSWORD=... python3 scripts/ota_upload.py <board-ip> .pio/build/nightstand/firmware.bin
+```
+
+The board reboots into the new image; if it does not reach MQTT within 3 minutes the previous image boots again.
+
+## Security
+
+- First setup runs a WPA2 SoftAP portal (`nightstand-XXXX`) whose random passphrase is new every boot and
+  shown only on the screen (with a Wi-Fi QR code), so joining it proves you are at the device. The setup
+  form never shows or reuses stored passwords; every password is entered again. It asks for an admin
+  password (8+ characters), kept in NVS.
+- On the LAN, the settings page (`/`, `/config`, `/save`), firmware upload (`/update`) and `/screenshot`
+  require HTTP digest auth as user `admin`. POSTs with an `Origin`/`Referer` from another host are refused.
+- On the authenticated LAN form, a blank password field keeps the stored value only while the Wi-Fi SSID / MQTT host is unchanged, so a
+  stored password is never sent to a new network or broker.
+- OTA: a new image must boot and reach MQTT within 3 minutes or the previous image boots again.
+- **Out of scope:** signed OTA images, secure boot and flash encryption. Anyone with the admin password, or
+  USB access to the board, can install any firmware; the MQTT and Wi-Fi passwords in NVS are readable over
+  USB. Plain MQTT (no TLS) is used.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The board bring-up code (display, touch, backlight, OTA, setup portal) was
+ported from the author's own [esp32-wireless-thermostat](https://github.com/rgregg/esp32-wireless-thermostat).
+
+Bundled fonts, embedded in the firmware:
+
+- `assets/mdi.ttf`: [Material Design Icons](https://pictogrammers.com/library/mdi/) by Pictogrammers,
+  Pictogrammers Free License (icons and font under Apache 2.0), see [assets/LICENSE-mdi.txt](assets/LICENSE-mdi.txt).
+- `assets/roboto_regular.ttf`, `assets/roboto_medium.ttf`: a Latin subset of [Roboto](https://fonts.google.com/specimen/Roboto)
+  by Google, Apache License 2.0, see [assets/LICENSE-roboto.txt](assets/LICENSE-roboto.txt).
+
+Libraries fetched at build time (not vendored): [LVGL](https://github.com/lvgl/lvgl) (MIT) and
+[PubSubClient](https://github.com/knolleary/pubsubclient) (MIT).

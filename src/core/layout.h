@@ -1,0 +1,60 @@
+#pragma once
+// Layout maths for the entity pages, in EU units (the 480x320 NSPanel grid the UI scales).
+#include <cstddef>
+
+struct Rect {
+  int x = 0, y = 0, w = 0, h = 0;
+};
+
+// The title bar. Its home/back (and right-hand nav) buttons are visible tiles held clear of the
+// enclosure bezel's lip: the left tile lines up with the grid's left edge, 16 px below the top.
+constexpr int kTitleH = 52;  // EU; 78 px
+// The left nav tile; the right one mirrors it. Its touch area runs from it to the panel's corner.
+constexpr Rect kNavTile{5, 11, 56, 40};  // 84 x 60 px at (47, 16)
+// The header owns every touch above kNavHitBottom (the nav touch areas end there). Between it and
+// kBodyTop is a dead band where a press does nothing: a finger reaching for the corner home button
+// lands lower than aimed, and must not press the tile under it. Content starts at kBodyTop.
+constexpr int kNavHitBottom = 54;  // EU; 81 px, 4 px below the nav tile
+constexpr int kBodyTop = 72;       // EU; 108 px, a 27 px dead band
+constexpr int kBodyH = 320 - kBodyTop - 4;  // EU height of the page body
+
+// Where a press on a page with a title bar landed, by panel y (px).
+enum class TouchZone { Header, DeadBand, Body };
+TouchZone touch_zone(int panel_y);
+
+// A grid of cols x rows tiles filling `area` with `gap` between them (the visible tiles: the first
+// row's top is area.y).
+Rect grid_tile(const Rect& area, int cols, int rows, int col, int row, int gap = 10);
+// The panel y (px) the title text is centred on: the tile's middle.
+constexpr int kTitleMidY = (kNavTile.y + kNavTile.h / 2) * 3 / 2;
+
+// cardEntities rows: with fewer than `max_rows` slots the rows grow to fill the body.
+int entity_row_height(size_t slots, int body_h, size_t max_rows = 4);
+
+// A cover row's up/stop/down buttons, right-aligned in a row of row_w x row_h (row coordinates).
+// label_w is what is left for the icon and name on the left.
+struct CoverRow {
+  Rect button[3];
+  int label_w = 0;
+};
+CoverRow cover_row(int row_w, int row_h);
+
+// A page of covers only, at most kMaxCoverColumns of them: one column per cover, with a header
+// (icon and name) over a stack of up / stop / down filling the height. Up and down are the tallest.
+constexpr size_t kMaxCoverColumns = 3;
+struct CoverColumn {
+  Rect header;
+  Rect button[3];  // up, stop, down
+};
+// `area` is the page body; n is 1..kMaxCoverColumns.
+CoverColumn cover_column(const Rect& area, size_t n, size_t index);
+
+// The simplified climate page under the title bar: a status line, the setpoint between big
+// - and + buttons, then On/Off and Mode side by side along the bottom.
+struct ThermoLayout {
+  Rect status, minus, setpoint, plus, power, mode;
+};
+ThermoLayout thermo_layout();
+
+// The mode screen: n mode buttons in `area`, in a grid that keeps each button large.
+Rect mode_button(const Rect& area, size_t n, size_t index);
