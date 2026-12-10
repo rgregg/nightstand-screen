@@ -6,6 +6,8 @@ bezel notch after the dry fit, 2026-12-08; rounder slab, 2026-12-08; P1 position
 panel-mount USB-C socket, and it is now the default. CAD is in `enclosure/plinth.py`; the checks are in
 `enclosure/tests/` and run with `python enclosure.py --check`.
 
+A voice variant (ReSpeaker Lite and a speaker, 2.6 mm taller) is in [voice-plinth.md](voice-plinth.md).
+
 ## Goal
 
 The plinth is the base the slab (screen) stands in. It becomes two printed pieces that fit together, with every cable

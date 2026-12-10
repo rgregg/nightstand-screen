@@ -4,6 +4,7 @@ The enclosure as built from the current `enclosure/` sources: power through P1, 
 screen enclosure (the "slab"), and a bezel opening sized to the lit picture. Every screw, insert and board is shown
 on a render of the real print files, numbered where it goes. The design notes behind the plinth are in
 [`docs/plinth-two-piece.md`](../plinth-two-piece.md).
+For the voice plinth (ReSpeaker Lite and speaker), see [`docs/voice-plinth.md`](../voice-plinth.md).
 
 ![Assembled nightstand screen on its plinth](img/hero.png)
 

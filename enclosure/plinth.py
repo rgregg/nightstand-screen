@@ -155,6 +155,8 @@ SENS_Z1 = BASE_T + SENS_BOARD[1] + 0.5
 # forward (away from the rear-foot pivot)
 W_POCKET = (*_mx(-50.4, 28.0), -2.0, 44.0, 24.0)   # X0, X1, Y0, Y1, Z1 (6 mm roof; 3.6 mm side wall)
 W_FRONT = (*_mx(-44.0, -32.0), -30.0, -6.0, 12.0)  # clear of the base insert, the tongue-screw counterbore, the slot
+BALLAST = True                        # cut the ballast pockets (the voice variant turns them off: the plinth is stable
+                                      # without ballast, 2026-12-10, and the room goes to the speaker and voice board)
 FEET = [(-38.0, -24.0), (38.0, -24.0), (-38.0, 47.0), (38.0, 47.0)]
 FOOT_D, FOOT_H = 10.0, 1.0
 
@@ -177,8 +179,24 @@ def _apply(R, p):
 
 
 _P = (b.CX, s.OY0, s.Z_BO)                                 # slab back-bottom edge, centre (board frame)
-_target = SLAB_BACK
-_t = [_target[i] - _apply(_R, _P)[i] for i in range(3)]
+
+
+def _place():
+    """Board -> desk offset for the current SLAB_BACK."""
+    return [SLAB_BACK[i] - _apply(_R, _P)[i] for i in range(3)]
+
+
+_t = _place()
+
+
+def set_height(h):
+    """Change the plinth's height. The slab rides on the top, so it (and the slot, the passage top and the tongue
+    screws) moves up with it; everything keyed to the base (sensor pocket, rear socket, tunnel) stays put. Used by the
+    voice variant (plinth_voice.py); the default plinth is P_H = 30."""
+    global P_H, SLAB_BACK, _t
+    P_H = h
+    SLAB_BACK = (0.0, -16.0 + _T0 * math.cos(T), P_H - 3.0 - _T0 * math.sin(T))
+    _t = _place()
 
 
 def to_desk_pt(p):
@@ -399,8 +417,9 @@ def body():
         p = p.cut(_box(tx0, tx1, TUN_Y0, port_y0(), Z_CAV, BASE_T + PORT_CABLE_D + 1.5))
         p = p.cut(_box(tx0, tx1, SLACK_Y0, port_y0(), Z_CAV, BASE_T + SLACK_H))
     # weight pocket
-    for x0, x1, wy0, wy1, wz1 in (W_POCKET, W_FRONT):
-        p = p.cut(_box(x0, x1, wy0, wy1, Z_CAV, wz1))
+    if BALLAST:
+        for x0, x1, wy0, wy1, wz1 in (W_POCKET, W_FRONT):
+            p = p.cut(_box(x0, x1, wy0, wy1, Z_CAV, wz1))
     # heat-set inserts for the base screws, with a tip relief beyond each
     for x, y in BASE_SCREWS:
         p = p.cut(_zcyl(x, y, BS_INSERT_D, BASE_T - 0.01, BASE_T + BS_INSERT_L))

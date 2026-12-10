@@ -1,7 +1,9 @@
 """Build every part, place them in the desk frame, run the checks (--check), export STLs, render PNGs (--render).
 --cable builds the plinth's continuous-flat-cable variant instead of the default panel-mount socket.
 --sensor=slots|skin|open picks the cover over the light sensor (default plinth.SENS_COVER, "slots"); the default export
-also writes the other covers' plinth bodies as nightstand_plinth_sensor-<cover>.stl."""
+also writes the other covers' plinth bodies as nightstand_plinth_sensor-<cover>.stl.
+--voice exports the voice plinth (plinth_voice.py: ReSpeaker Lite + speaker) to out/voice/, with stand-ins of the
+parts inside it for render_voice.py."""
 import os
 import sys
 
@@ -176,6 +178,12 @@ if __name__ == "__main__":
         rc = pytest.main(["-q", os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests")])
         print("all checks passed" if rc == 0 else "CHECKS FAILED")
         sys.exit(rc)
+    if "--voice" in sys.argv:
+        # the voice plinth (plinth_voice.py): body + base STLs in print orientation, and stand-ins for the renders
+        import plinth_voice as pv
+        args = [x for x in sys.argv[1:] if not x.startswith("--")]
+        pv.export(args[0] if args else os.path.join("out", "voice"))
+        sys.exit(0)
     if "--cable" in sys.argv:
         pl.REAR_EXIT = "cable"
     for x in sys.argv[1:]:
