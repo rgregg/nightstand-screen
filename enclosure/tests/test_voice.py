@@ -1,6 +1,7 @@
-"""Voice plinth (plinth_voice.py): the ReSpeaker Lite, its XIAO and the speaker fit, the mics and the LED are sealed to
-their holes, the speaker is clamped over its grille, every screw is reachable, and the plain plinth's checks still hold
-at the new height."""
+"""Voice plinth (plinth_voice.py): the ReSpeaker Lite stands behind the front face with its mics sealed to holes in it,
+the LEDs are sealed in, the board drops into its grooves past everything, the speaker is clamped over its grille, the
+XIAO can be flashed from outside, every screw is reachable, and the plain plinth's checks still hold at the new
+height with the sensor in its new corner."""
 import math
 import os
 import sys
@@ -29,8 +30,8 @@ def vx():
         asm["plinth"], asm["base"] = v.body(), v.base()
         inside_parts = v.board()
         inside_parts.update(v.speaker())
-        inside_parts["plug"] = v.plug()
         inside_parts.update(v.foam())
+        inside_parts.update(v.wires())
         yield asm, inside_parts
 
 
@@ -43,14 +44,23 @@ def inside(part, p):
     return part.val().isInside(p if isinstance(p, cq.Vector) else cq.Vector(*p))
 
 
+BOARD_PARTS = [n for n in rs.board_parts()]
+
+
 def test_plain_plinth_untouched():
-    # outside the voice context the plain plinth is as it was: 30 tall, ballast pockets, six base screws
-    assert pl.P_H == 30.0 and pl.BALLAST and len(pl.BASE_SCREWS) == 6
+    # outside the voice context the plain plinth is as it was: 30 tall, ballast pockets, six base screws, sensor centred
+    def plain_ok():
+        return (pl.P_H == 30.0 and pl.BALLAST and len(pl.BASE_SCREWS) == 6 and pl.SENS_X == 0.0
+                and pl.SENS_WIN_X == pl.SENS_ELEM_DX)
+    assert plain_ok()
     t = math.radians(b.TILT)
     assert pl.SLAB_BACK == pytest.approx((0.0, -16.0 + 12.6 * math.cos(t), 27.0 - 12.6 * math.sin(t)))
     with v.voice():
-        assert pl.P_H == v.P_H and not pl.BALLAST
-    assert pl.P_H == 30.0 and pl.BALLAST and len(pl.BASE_SCREWS) == 6
+        assert pl.P_H == v.P_H and not pl.BALLAST and pl.SENS_X == v.SENS_X
+        with v.plain():
+            assert plain_ok()
+        assert pl.P_H == v.P_H
+    assert plain_ok()
 
 
 def test_size(vx):
@@ -58,9 +68,9 @@ def test_size(vx):
     bb = asm["plinth"].val().BoundingBox()
     assert (bb.xlen, bb.ylen) == pytest.approx((pl.P_W, pl.P_D1 - pl.P_D0)) and bb.zlen == pytest.approx(v.P_H)
     assert asm["plinth"].solids().size() == 1 and asm["base"].solids().size() == 1
-    # grown only by what the stack needs: floor + foam + speaker + clearance + caps + PCB + mic gap + top
-    stack = v.SPK_FLOOR + v.SPK_FOAM + rs.SPK[2] + 0.5 + rs.CAP_H + rs.PCB_T + v.MIC_GAP + v.TOP_T
-    assert v.P_H <= stack + 0.5
+    # grown only by what the upright board needs: groove floor + board + clearance + skin over the top's groove
+    assert v.P_H == pytest.approx(v.Z_BOARD0 + rs.PCB_W + v.TOP_GROOVE_CLR + v.TOP_SKIN)
+    assert v.P_H <= 40.0 and v.TOP_SKIN >= 1.5 and v.P_H - v.Z_CEIL >= 2.4
 
 
 def test_nothing_collides(vx):
@@ -69,139 +79,202 @@ def test_nothing_collides(vx):
     for i, na in enumerate(names):
         for nc in names[i + 1:]:
             assert vol(asm[na], asm[nc]) < 0.01, (na, nc)
-    for n, part in list(parts.items()) + [("sensor", pl.sensor_board_box()), ("port", pl.port_box())]:
+    others = dict(parts)
+    others.update({"sensor": pl.sensor_board_box(), "port": pl.port_box()})
+    for n, part in others.items():
         for na in names:
             assert vol(part, asm[na]) < 0.01, (n, na)
+    # the board, the speaker, the wires, the sensor and the socket keep clear of each other (foam is meant to touch)
+    board = None
+    for n in BOARD_PARTS:
+        board = parts[n] if board is None else board.union(parts[n])
+    groups = {"board": board, "speaker": parts["speaker"], "sensor": others["sensor"], "port": others["port"],
+              "wire_pwr": parts["wire_pwr"], "wire_spk": parts["wire_spk"]}
+    gn = list(groups)
+    for i, na in enumerate(gn):
+        for nc in gn[i + 1:]:
+            assert vol(groups[na], groups[nc]) < 0.01, (na, nc)
+
+
+def test_board_upright_behind_front_face(vx):
+    asm, parts = vx
+    bb = parts["pcb"].val().BoundingBox()
+    # mic side forward, standing, long axis across, mic face MIC_GAP behind the front wall
+    assert bb.xlen == pytest.approx(rs.PCB_L, abs=0.01) and bb.zlen == pytest.approx(rs.PCB_W, abs=0.01)
+    assert bb.ymin == pytest.approx(v.YM) and bb.ymax == pytest.approx(v.Y_PCB_B)
+    assert v.YM - v.MIC_GAP == pytest.approx(pl.P_D0 + v.FRONT_T)
+    for n in ("mic0", "mic1", "mute", "usr", "led"):
+        assert parts[n].val().BoundingBox().ymax <= v.YM + 1e-6, n               # mic-side parts face forward
+    for n in ("xiao", "usb", "jack", "spk_conn"):
+        assert parts[n].val().BoundingBox().ymin >= v.Y_PCB_B - 1e-6, n          # the rest face back
+    # all of it in front of the slot and the tongue
+    for n in BOARD_PARTS:
+        for sn in ("bezel", "back"):
+            assert vol(parts[n], asm[sn]) < 0.01
 
 
 def test_board_held(vx):
     asm, parts = vx
     body, base = asm["plinth"], asm["base"]
-    xiao, xmos = v.screw_holes()
-    # four standoffs bear on the mic-side face round the holes; the XMOS end's pins sit in its holes, short of the far
-    # face; the base's post props the XMOS end on a bare spot
-    for x, y in xiao + xmos:
-        assert inside(body, (x + 1.8, y, v.Z_MIC_FACE + 0.1)) and not inside(body, (x + 1.8, y, v.Z_MIC_FACE - 0.1))
-    for x, y in xmos:
-        assert inside(body, (x, y, v.Z_MIC_FACE - v.PIN_L + 0.1))
-        assert v.PIN_D <= rs.HOLE_D - 0.4 and v.PIN_L <= rs.PCB_T - 0.3
-    px, py = v.post_xy()
-    assert inside(base, (px, py, v.Z_PCB_F - 0.1)) and not inside(base, (px, py, v.Z_PCB_F + 0.1))
-    assert v.POST_TIP_D / 2 <= rs.POST_SPOT_R
-    # standoffs keep clear of the buttons on the mic side
-    for bx, by in (v.at(rs.BTN_MUTE), v.at(rs.BTN_USR)):
-        for x, y in xiao + xmos:
-            dx = max(abs(bx - x) - rs.BTN[0] / 2, 0)
-            dy = max(abs(by - y) - rs.BTN[1] / 2, 0)
-            assert math.hypot(dx, dy) >= v.STANDOFF_D / 2 + 0.3
+    x0, x1 = v.pcb_x()
+    ym, yb = v.YM, v.Y_PCB_B
+    for x in [x0 + 2 + k * (x1 - x0 - 4) / 8 for k in range(9)]:
+        # top edge in the top's groove: captured TOP_CAPTURE, groove walls in front and behind, roof clear of the edge
+        z = v.Z_CEIL + 0.3
+        assert inside(body, (x, ym - v.GROOVE_CLR - 0.3, z)) and inside(body, (x, yb + v.GROOVE_CLR + 0.3, z))
+        assert not inside(body, (x, (ym + yb) / 2, v.Z_GROOVE1 - 0.1))
+        assert inside(body, (x, (ym + yb) / 2, v.Z_GROOVE1 + 0.1))
+        # bottom edge in the base's groove, on its floor
+        z = v.Z_BOARD0 + 0.3
+        assert inside(base, (x, ym - v.GROOVE_CLR - 0.3, z)) and inside(base, (x, yb + v.GROOVE_CLR + 0.3, z))
+        assert inside(base, (x, (ym + yb) / 2, v.Z_BOARD0 - 0.1))
+    assert v.TOP_CAPTURE >= 0.5 and v.BASE_GROOVE >= 0.6 and v.GROOVE_CLR <= 0.2 and v.TOP_GROOVE_CLR <= 0.5
+    # the grooves grip only the PCB's edge strips: nothing on either face within them
+    for n in BOARD_PARTS:
+        if n == "pcb":
+            continue
+        pb = parts[n].val().BoundingBox()
+        assert pb.zmax <= v.Z_CEIL - 0.1 and pb.zmin >= pl.BASE_T + 0.1, n
+    # end blocks locate it across, END_CLR off each end; the right one leaves the XIAO's USB-C free
+    yc = (ym + yb) / 2
+    _, _, zu = v.xiao_usb_mouth()
+    for z in [pl.BASE_T + 1 + k * (v.Z_CEIL - pl.BASE_T - 2) / 10 for k in range(11)]:
+        assert inside(body, (x0 - v.END_CLR - 0.4, yc, z))
+        assert not inside(body, (x0 - v.END_CLR + 0.1, yc, z))
+        if abs(z - zu) > v.XIAO_PORT[1] / 2 + 0.2:
+            assert inside(body, (x1 + v.END_CLR + 0.4, yc, z))
+        assert not inside(body, (x1 + v.END_CLR - 0.1, yc, z))
 
 
-def test_board_screws(vx):
+def test_board_drops_in(vx):
+    # assembly: body upside down, the board lowered mic side forward into the top's groove. Every board part, swept
+    # from where it sits down past the underside, clears the body (the foam rings just get brushed).
     asm, parts = vx
     body = asm["plinth"]
-    d, length = v.BOARD_SCREW
-    bite = length - rs.PCB_T
-    assert 2.0 <= bite <= v.PILOT_L - 0.3 and 1.4 <= v.PILOT_D <= 1.8
-    assert v.TOP_T + v.MIC_GAP - v.PILOT_L >= 0.8                              # skin over the blind pilot
-    xiao, _ = v.screw_holes()
-    x0, x1, y0, y1 = pl.rebate()
-    for x, y in xiao:
-        assert not inside(body, (x, y, v.Z_MIC_FACE + v.PILOT_L - 0.1))
-        assert inside(body, (x, y, v.Z_MIC_FACE + v.PILOT_L + 0.3))
-        # the head (M2 pan, 3.8) is clear of everything on the board's XMOS side
-        head = pl._zcyl(x, y, 3.8, v.Z_PCB_F - 1.4, v.Z_PCB_F)
-        for n, part in parts.items():
-            if n.startswith(("mic", "mute", "usr", "led", "foam", "spk_cone")):
-                continue
-            assert vol(head, part) < 0.01, n
-        # reachable from below with the base off: a 6 mm driver column straight up from the underside is clear of the
-        # body and every part, and of the rim's lip by >= 1 mm
-        col = pl._zcyl(x, y, 6.0, -1.0, v.Z_PCB_F - 1.5)
-        assert vol(col, body) < 0.01
-        for n, part in parts.items():
-            assert vol(col, part) < 0.01, n
-        assert min(x - x0, x1 - x, y - y0, y1 - y) >= 3.0 / 2 + 1.0
+    for n in BOARD_PARTS:
+        bb = parts[n].val().BoundingBox()
+        sweep = pl._box(bb.xmin, bb.xmax, bb.ymin, bb.ymax, -1.0, bb.zmax)
+        assert vol(sweep, body) < 0.01, n
+    # the mics pass the collars with room to spare; the foam is squeezed 20 % or less
+    assert v.MIC_GAP - v.COLLAR_H - rs.MIC_BODY[2] >= 0.3
+    assert 0.75 <= v.FOAM_T / 2.0 <= 0.85
 
 
-def test_mics_sealed_to_their_holes(vx):
+def test_mics_sealed_to_front_holes(vx):
     asm, parts = vx
     body = asm["plinth"]
     w, d, h = rs.MIC_BODY
-    for x, y in v.mic_xy():
-        # open from the mic up through the top
-        for z in (v.Z_MIC_FACE + h + 0.2, v.Z_CEIL + 0.5, v.P_H - 0.1):
+    yf = v.Y_FRONT_IN
+    for x, z in v.mic_xz():
+        # open from the mic forward through the front face
+        for y in (v.YM - h - 0.2, yf - 0.5, pl.P_D0 + 0.1):
             assert not inside(body, (x, y, z))
-        # collar round the hole, foam ring (compressed) between it and the PCB, both round the mic
+        # collar round the hole, foam ring between it and the PCB, both round the mic
         rc = (v.COLLAR_ID + v.COLLAR_OD) / 4
         for k in range(12):
             a = 2 * math.pi * k / 12
-            assert inside(body, (x + rc * math.cos(a), y + rc * math.sin(a), v.Z_CEIL - v.COLLAR_H / 2))
+            assert inside(body, (x + rc * math.cos(a), yf + v.COLLAR_H / 2, z + rc * math.sin(a)))
         assert v.COLLAR_ID / 2 >= math.hypot(w, d) / 2 + 0.6
-        assert 1.0 <= v.FOAM_T <= 1.5 and v.MIC_GAP >= h + 0.5
-        # the hole is behind the slab and clear above: nothing of the slab within 40 mm straight up
-        for z in range(int(v.P_H) + 1, int(v.P_H) + 40, 2):
+        # the hole looks forward, below the screen's bottom edge: nothing of the slab in front of it
+        for k in range(1, 40):
             for n in ("bezel", "back"):
-                assert not inside(asm[n], (x, y, z)), (n, z)
-    # 71 apart, as the board has them
-    (xa, _), (xb, _) = v.mic_xy()
-    assert abs(xa - xb) == pytest.approx(71.0, abs=0.01)
+                assert not inside(asm[n], (x, pl.P_D0 - k * 2.0, z)), n
+        assert z < pl.to_desk_pt((b.CX, s.OY0, s.Z_F)).z - 5.0
+    (xa, za), (xb, zb) = v.mic_xz()
+    assert abs(xa - xb) == pytest.approx(71.0, abs=0.01) and za == zb
 
 
 def test_led_light_sealed(vx):
     asm, parts = vx
     body = asm["plinth"]
-    x, y = v.led_xy()
-    iw, il = v.LED_COLLAR_IN
-    t = v.LED_COLLAR_WALL
-    # both LEDs inside the collar
-    for lx, ly in (v.at(rs.LED_RGB), v.at(rs.LED_RED)):
-        assert abs(lx - x) + 0.8 <= iw / 2 and abs(ly - y) + 0.6 <= il / 2
-    # a closed wall all round from 0.2 above the PCB up to the top
-    assert v.LED_COLLAR_GAP <= 0.3
-    zs = [v.Z_MIC_FACE + v.LED_COLLAR_GAP + 0.1, v.Z_MIC_FACE + 1.0, v.Z_CEIL - 0.1]
-    for z in zs:
-        for k in range(9):
-            f = -0.5 + k / 8
-            for px, py in ((x + f * iw, y - il / 2 - t / 2), (x + f * iw, y + il / 2 + t / 2),
-                           (x - iw / 2 - t / 2, y + f * il), (x + iw / 2 + t / 2, y + f * il)):
-                assert inside(body, (px, py, z)), (px, py, z)
-    # the window above it (slot by default) and nowhere near the light sensor: behind the slab, which stands between
-    assert v.LED_WINDOW == "slot"
-    assert not inside(body, (x, y, v.P_H - 0.1))
-    assert y > -1.0 and pl.SENS_Y0 < -30
+    x, z = v.led_xz()
+    # both LEDs inside a collar + foam ring like the mics'; no window by default
+    for lx, lz in (v.at(rs.LED_RGB), v.at(rs.LED_RED)):
+        assert math.hypot(lx - x, lz - z) + 1.0 <= v.COLLAR_ID / 2
+    rc = (v.COLLAR_ID + v.COLLAR_OD) / 4
+    for k in range(12):
+        a = 2 * math.pi * k / 12
+        assert inside(body, (x + rc * math.cos(a), v.Y_FRONT_IN + v.COLLAR_H / 2, z + rc * math.sin(a)))
+    assert v.LED_WINDOW == "none"
+    assert inside(body, (x, pl.P_D0 + 1.0, z))
+    # the LED's height stays inside the foam ring's thickness
+    assert v.FOAM_T >= 1.2 + 0.3                       # the red LED is 1.2 tall
+    # far from the sensor, and the sensor's pocket is walled off from the board room
+    assert abs(x - pl.SENS_WIN_X) >= 40.0
+    w = pl.SENS_BOARD[0]
+    for zz in (pl.BASE_T + 1, pl.SENS_WIN_Z, pl.SENS_Z1 - 0.5):
+        for yy in (pl.SENS_Y0 + 0.5, pl.SENS_Y0 + pl.SENS_GAP, pl.SENS_Y0 + pl.SENS_GAP + 2.0):
+            assert inside(body, (pl.SENS_X + w / 2 + pl.SENS_CLR + 0.5, yy, zz)), (yy, zz)
 
 
 def test_buttons(vx):
     asm, _ = vx
     body = asm["plinth"]
-    mx, my = v.at(rs.BTN_MUTE)
-    ux, uy = v.at(rs.BTN_USR)
-    top_of_button = v.Z_MIC_FACE + rs.BTN[2]
-    # Mute: a hole straight down to its cap, which stays below the top's face
-    assert not inside(body, (mx, my, v.P_H - 0.1)) and top_of_button < v.P_H - 1.0
+    mx, mz = v.at(rs.BTN_MUTE)
+    ux, uz = v.at(rs.BTN_USR)
+    front_of_button = v.YM - rs.BTN[2]
+    # Mute: a hole straight through the front face to its cap, which stays behind the face
+    assert not inside(body, (mx, pl.P_D0 + 0.1, mz)) and front_of_button > pl.P_D0 + 1.0
     assert v.MUTE_HOLE_D >= 4.0
-    # Usr: covered, in a recess deep enough for it
-    assert inside(body, (ux, uy, v.P_H - 0.3))
-    assert v.Z_CEIL + v.BTN_RECESS[2] >= top_of_button + 0.3
-    assert v.TOP_T - v.BTN_RECESS[2] >= 0.8
+    # Usr: covered, in a recess deep enough for it, run down to the underside so it passes as the board drops in
+    assert inside(body, (ux, pl.P_D0 + 0.3, uz))
+    assert v.Y_FRONT_IN - v.BTN_RECESS[2] <= front_of_button - 0.25
+    assert v.FRONT_T - v.BTN_RECESS[2] >= 1.2
+
+
+def test_sensor_in_front_left_corner(vx):
+    asm, parts = vx
+    body = asm["plinth"]
+    w = pl.SENS_BOARD[0]
+    # beside the board's XMOS end, clear of it and of the side wall, louvres well clear of the mic holes
+    x0, _ = v.pcb_x()
+    assert pl.SENS_X + w / 2 + pl.SENS_CLR <= v.BOARD_CAV[0] - 0.9
+    assert pl.SENS_X - w / 2 - pl.SENS_CLR >= -pl.P_W / 2 + 2.5
+    for xm, zm in v.mic_xz():
+        for xs in pl.sensor_slot_xs():
+            assert math.hypot(xs - xm, pl.SENS_WIN_Z - zm) >= 10.0
+    # the jack's overhang at the XMOS end keeps 0.9+ of wall to the pocket
+    jb = parts["jack"].val().BoundingBox()
+    assert jb.xmin - (pl.SENS_X + w / 2 + pl.SENS_CLR) >= 0.9
+    # the louvres are open, in the front face
+    for xs in pl.sensor_slot_xs():
+        assert not inside(body, (xs, pl.P_D0 + pl.FRONT_WALL / 2, pl.SENS_WIN_Z))
+
+
+def test_front_face_openings(vx):
+    # the front face is closed but for the mic holes, the mute hole and the sensor's louvres
+    asm, _ = vx
+    body = asm["plinth"]
+    holes = [(x, z, v.MIC_HOLE_D / 2) for x, z in v.mic_xz()] + [(*v.at(rs.BTN_MUTE), v.MUTE_HOLE_D / 2 + 0.8)]
+    bad = []
+    for i in range(80):
+        x = -pl.P_W / 2 + pl.P_R + 0.5 + i * (pl.P_W - 2 * pl.P_R - 1) / 79
+        for j in range(30):
+            z = 1.0 + j * (v.P_H - pl.P_R - 1.0) / 29                 # below the top edge's round
+            if any(math.hypot(x - hx, z - hz) <= r + 0.2 for hx, hz, r in holes):
+                continue
+            if (min(abs(x - xs) for xs in pl.sensor_slot_xs()) <= 1.0
+                    and abs(z - pl.SENS_WIN_Z) <= pl.SENS_SLOT_H / 2 + 0.2):
+                continue
+            if not inside(body, (x, pl.P_D0 + 0.3, z)):
+                bad.append((round(x, 1), round(z, 1)))
+    assert not bad, bad
 
 
 def test_speaker_clamped_over_grille(vx):
     asm, parts = vx
     body, base = asm["plinth"], asm["base"]
     w, h, d = rs.SPK
-    # cone down on its compressed gasket in the base's recess; body clamps its top at the front step and the bar
+    # cone down on its compressed gasket in the base's recess; the body's underside clamps its top
     assert v.Z_CONE == pytest.approx(v.SPK_FLOOR + v.SPK_FOAM)
     assert inside(base, (v.SPK_X, v.SPK_Y + h / 2 - 2, v.SPK_FLOOR - 0.2))
     assert not inside(base, (v.SPK_X - w / 2 - v.SPK_CLR + 0.1, v.SPK_Y, v.SPK_FLOOR + 0.2))
     assert inside(base, (v.SPK_X - w / 2 - v.SPK_CLR - 0.3, v.SPK_Y, v.SPK_FLOOR + 0.2))
-    assert inside(body, (v.SPK_X, (v.CAV_Y0_SPK + v.CAV_Y0) / 2 + 0.5, v.Z_SPK_TOP + 0.2))            # front step
-    bx0, bx1, by0, by1 = v.CLAMP_BAR
-    assert inside(body, (v.SPK_X, (by0 + by1) / 2, v.Z_SPK_TOP + 0.2))                                 # bar
-    assert not inside(body, (v.SPK_X, (by0 + by1) / 2, v.Z_SPK_TOP - 0.2))
-    assert by0 >= v.BOARD_Y + rs.PCB_W / 2 + 1.0                                                       # off the board
-    # the speaker's top clears the board's underside parts over it (caps <= 1.7) with its +0.5 tolerance
-    assert v.Z_PCB_F - rs.CAP_H - (v.Z_SPK_TOP + rs.SPK_TOL) >= 0.15
+    for dx, dy in ((-15, -20), (15, -20), (-15, 20), (15, 20), (0, 0)):
+        assert inside(body, (v.SPK_X + dx, v.SPK_Y + dy, v.Z_SPK_TOP + 0.2))
+        assert not inside(body, (v.SPK_X + dx, v.SPK_Y + dy, v.Z_SPK_TOP - 0.2))
+    # behind the board, under nothing but the body
+    assert v.SPK_Y - h / 2 >= v.BOARD_CAV[3] + 15.0
     # grille: open holes under the cone, a decent open area, clear of the feet
     pts = v.grille_xy()
     area = len(pts) * math.pi * (v.GRILLE_HOLE / 2) ** 2
@@ -211,7 +284,7 @@ def test_speaker_clamped_over_grille(vx):
         assert math.hypot(x - v.SPK_X, y - v.SPK_Y) <= rs.SPK_CONE_D / 2
         for fx, fy in pl.feet():
             assert math.hypot(x - fx, y - fy) >= pl.FOOT_D / 2 + 1.0
-    # fires down at the desk, through the gap the feet leave, away from the mics (which face up through the top)
+    # fires down at the desk, through the gap the feet leave, away from the mics (which face forward)
     assert v.FEET_H >= 4.0
 
 
@@ -220,27 +293,45 @@ def test_xiao_flashable_from_outside(vx):
     body = asm["plinth"]
     x, y, z = v.xiao_usb_mouth()
     py, pz, _ = v.XIAO_PORT
-    assert py >= 12.4 and pz >= 8.0                              # a typical USB-C overmold (12.4 x 6.5) passes
+    assert pz >= 12.4 and py >= 6.5 + 1.5                         # a typical USB-C overmold (12.4 x 6.5) passes
     assert pl.P_W / 2 - x <= 4.0                                  # the plug's 6.6 mm metal reaches the receptacle
     for k in range(12):
         px = x + 0.1 + k * (pl.P_W / 2 + 1 - x) / 11
-        for dy, dz in ((0, 0), (5.5, 3.0), (-5.5, -3.0), (5.5, -3.0), (-5.5, 3.0)):
+        for dy, dz in ((0, 0), (3.0, 5.5), (-3.0, -5.5), (3.0, -5.5), (-3.0, 5.5)):
             assert not inside(body, (px, y + dy, z + dz)), (px, dy, dz)
-    # the XIAO hangs beside the speaker, not over it
-    xiao_x = sorted(v.at((xx, 0))[0] for xx in rs.XIAO_X)
-    assert xiao_x[0] >= v.SPK_X + rs.SPK[0] / 2 + 1.0
+    # the port sits in front of the slot, low on the right side, clear of the front-right base screw's boss
+    assert y + py / 2 <= v.BOARD_CAV[3] + 2.5 and pl.P_D0 + 5 <= y - py / 2
 
 
-def test_power_plug_room(vx):
+def test_wire_channels(vx):
+    # the power pair (XIAO 5V / GND, back to the rear socket) and the speaker lead have channels through the solid
+    # under the slot, clear of the tongue screws' driver paths and of the slot
     asm, parts = vx
-    x, y, z = v.board_usb_mouth()
-    ln, w, hgt = v.PLUG
-    # a 15 mm plug plus >= 2 mm for its wires to turn before the left wall; wires reach the slack bay below
-    assert x - ln - (-v.CAV_X) >= 2.0
-    tx0, tx1 = pl.port_tun_x()
-    assert tx0 - 2 <= x - ln / 2 <= tx1 + 8
+    body = asm["plinth"]
+    for n in ("wire_pwr", "wire_spk"):
+        assert vol(parts[n], body) < 0.01, n
+        for start, d in pl._screw_axes():
+            t = (0.0 - start.z) / d.z
+            foot = start + d * t
+            drv = pl._cyl_axis(2.5, t, start, d)
+            assert vol(drv, parts[n]) < 0.01, n
+            assert foot.z == pytest.approx(0.0)
+    # the speaker lead reaches the connector, the power pair the XIAO (lengths with 30 mm to spare)
+    sx, sy, sz = v.spk_conn_xyz()
+    lead = (abs(sx - (v.SPK_CHAN[0] + v.SPK_CHAN[1]) / 2) + abs(v.SPK_Y - sy) + 30.0)
+    assert lead <= 150.0
     # the current budget from the rear socket (5 V / 3 A supply)
     assert sum(v.POWER_BUDGET_A.values()) <= 3.0 * 0.8
+
+
+def test_tongue_screws_reachable(vx):
+    # with the base off (the speaker comes away with it) a 5 mm driver runs up each tongue screw's axis past the board
+    asm, parts = vx
+    for start, d in pl._screw_axes():
+        t = (0.0 - start.z) / d.z
+        drv = pl._cyl_axis(2.5, t, start, d)
+        for n in BOARD_PARTS:
+            assert vol(drv, parts[n]) < 0.01, n
 
 
 def test_base_screws_voice(vx):
@@ -256,10 +347,11 @@ def test_base_screws_voice(vx):
                 assert inside(body, (x + r * math.cos(a), y + r * math.sin(a), z)), (x, y, k, z)
         assert not inside(base, (x + pl.BS_CBORE_D / 2 - 0.2, y, 1.0))
         assert not inside(body, (x, y, pl.BASE_T + 1.0))
-        # clear of the speaker's recess and the feet
+        # clear of the speaker's recess, the board's groove and the feet
         dx = max(abs(x - v.SPK_X) - rs.SPK[0] / 2 - v.SPK_CLR, 0)
         dy = max(abs(y - v.SPK_Y) - rs.SPK[1] / 2 - v.SPK_CLR, 0)
         assert math.hypot(dx, dy) >= pl.BS_CBORE_D / 2 + 1.0, (x, y)
+        assert y - v.Y_PCB_B >= pl.BS_CBORE_D / 2 + 1.0
         for fx, fy in pl.feet():
             assert math.hypot(fx - x, fy - y) >= pl.FOOT_D / 2 + pl.BS_CBORE_D / 2 + 0.5
     # base inserts are in the open from below (nothing over them in the rebate): the driver goes straight in
@@ -341,13 +433,13 @@ def _tip_ratio(asm, extra):
 
 def test_tips_over_no_more_easily(vx):
     # Ryan's plain plinth stands fine with no ballast (2026-12-10). The voice one must resist a push at the screen at
-    # least as well: it is 2.6 mm taller, but the ReSpeaker (15 g) and the speaker (40 g, a low guess; heavier only
-    # helps) sit low and behind the slab.
+    # least as well: it is 9.2 mm taller (so the push is higher up), but the solid top over the speaker, the ReSpeaker
+    # (15 g) and the speaker (40 g, a low guess; heavier only helps) add weight behind the front feet.
     asm, _ = vx
     with v.plain():
         a0 = e.assembly()
         r_plain = _tip_ratio(a0, [])
-    r_voice = _tip_ratio(asm, [(15.0, cq.Vector(v.BOARD_X, v.BOARD_Y, v.Z_PCB_F)),
+    r_voice = _tip_ratio(asm, [(15.0, cq.Vector(v.BOARD_X, v.YM, v.BZ)),
                                (40.0, cq.Vector(v.SPK_X, v.SPK_Y, v.Z_CONE + rs.SPK[2] / 2))])
     assert r_voice >= r_plain, (r_voice, r_plain)
 

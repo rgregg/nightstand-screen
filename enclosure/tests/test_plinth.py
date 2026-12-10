@@ -226,20 +226,21 @@ def test_sensor_board_captured(asm):
     w, h, t = pl.SENS_BOARD
     gy = pl.SENS_Y0 + pl.SENS_GAP
     zm = pl.BASE_T + h / 2
+    x0 = pl.SENS_X
     for sx in (-1, 1):
-        x = sx * (w / 2 - 0.4)                                           # the guides hold the board's edges
+        x = x0 + sx * (w / 2 - 0.4)                                      # the guides hold the board's edges
         c = pl.SENS_CLR
         assert inside(body, cq.Vector(x, gy - c - 0.4, zm))
         assert inside(body, cq.Vector(x, gy + t + c + 0.4, zm))
-        assert inside(body, cq.Vector(sx * (w / 2 + c + 0.4), gy + t / 2, zm))
-        assert not inside(body, cq.Vector(sx * (w / 2 + c - 0.1), gy + t / 2, zm))      # clearance at the edge
-    assert inside(base, cq.Vector(0, gy + t / 2, pl.BASE_T - 0.3))      # base under its bottom edge
+        assert inside(body, cq.Vector(x0 + sx * (w / 2 + c + 0.4), gy + t / 2, zm))
+        assert not inside(body, cq.Vector(x0 + sx * (w / 2 + c - 0.1), gy + t / 2, zm))  # clearance at the edge
+    assert inside(base, cq.Vector(x0, gy + t / 2, pl.BASE_T - 0.3))     # base under its bottom edge
     assert pl.SENS_Z1 - (pl.BASE_T + h) <= 1.0                          # little room to rattle up
     # final photo numbers (2026-12-04): element 9.75 from the left edge and 8.3 up; standard 1.6 PCB
     assert abs(w / 2 + pl.SENS_ELEM_DX - 9.75) < 1e-9 and abs(pl.SENS_ELEM_DZ - 8.3) < 1e-9 and t == 1.6
     # the window is centred on the sensing element and covers it within +-SENS_ELEM_TOL
     assert abs(pl.SENS_WIN_Z - (pl.BASE_T + pl.SENS_ELEM_DZ)) < 1e-6
-    assert abs(pl.SENS_WIN_X - pl.SENS_ELEM_DX) < 1e-6
+    assert abs(pl.SENS_WIN_X - pl.SENS_X - pl.SENS_ELEM_DX) < 1e-6
     assert pl.SENS_WIN_D / 2 >= pl.SENS_ELEM_TOL + 0.5
     assert abs(pl.SENS_ELEM_DX) + pl.SENS_WIN_D / 2 < w / 2 - pl.SENS_LIP        # window inside the open pocket
     assert pl.SENS_WIN_D / 2 < pl.SENS_ELEM_DZ < h - pl.SENS_WIN_D / 2
@@ -289,19 +290,20 @@ def test_sensor_guides_clear_parts(asm):
     w, h, t = pl.SENS_BOARD
     gy = pl.SENS_Y0 + pl.SENS_GAP
     left_in, right_in = pl.SENS_PARTS_IN
+    x0 = pl.SENS_X
     assert pl.SENS_LIP <= 0.8
     assert pl.SENS_LIP <= min(left_in, right_in) - 0.3
     for z in [pl.BASE_T + 0.3 + k * (h - 0.6) / 10 for k in range(11)]:
         for yy in (gy - 0.1, gy - pl.SENS_PART_H, pl.SENS_Y0 + 0.1):                 # the parts' height, in front
             # nothing in front of the board from SENS_LIP in from each edge
-            assert not inside(body, cq.Vector(-w / 2 + pl.SENS_LIP + 0.05, yy, z)), z
-            assert not inside(body, cq.Vector(w / 2 - pl.SENS_LIP - 0.05, yy, z)), z
+            assert not inside(body, cq.Vector(x0 - w / 2 + pl.SENS_LIP + 0.05, yy, z)), z
+            assert not inside(body, cq.Vector(x0 + w / 2 - pl.SENS_LIP - 0.05, yy, z)), z
         # the lip itself is there, so the board is held in front
-        assert inside(body, cq.Vector(-w / 2 + pl.SENS_LIP - 0.2, gy - pl.SENS_CLR - 0.2, z))
-        assert inside(body, cq.Vector(w / 2 - pl.SENS_LIP + 0.2, gy - pl.SENS_CLR - 0.2, z))
+        assert inside(body, cq.Vector(x0 - w / 2 + pl.SENS_LIP - 0.2, gy - pl.SENS_CLR - 0.2, z))
+        assert inside(body, cq.Vector(x0 + w / 2 - pl.SENS_LIP + 0.2, gy - pl.SENS_CLR - 0.2, z))
         # behind the board the guides overlap the bare back face by SENS_LEDGE
-        assert inside(body, cq.Vector(-w / 2 + pl.SENS_LEDGE - 0.2, gy + t + pl.SENS_CLR + 0.2, z))
-        assert inside(body, cq.Vector(w / 2 - pl.SENS_LEDGE + 0.2, gy + t + pl.SENS_CLR + 0.2, z))
+        assert inside(body, cq.Vector(x0 - w / 2 + pl.SENS_LEDGE - 0.2, gy + t + pl.SENS_CLR + 0.2, z))
+        assert inside(body, cq.Vector(x0 + w / 2 - pl.SENS_LEDGE + 0.2, gy + t + pl.SENS_CLR + 0.2, z))
 
 
 def test_port_socket(asm):

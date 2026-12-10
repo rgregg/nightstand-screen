@@ -192,7 +192,7 @@ def test_sensor_window_light_tight(asm):
     parts = list(asm.values())
     sx = pl.SENS_BOARD[0] - 2 * pl.SENS_LIP
     y0 = pl.SENS_Y0
-    targets = [cq.Vector(x, y0 + pl.SENS_POCKET_D / 2, z) for x in (-sx / 3, 0, sx / 3)
+    targets = [cq.Vector(pl.SENS_X + x, y0 + pl.SENS_POCKET_D / 2, z) for x in (-sx / 3, 0, sx / 3)
                for z in (pl.BASE_T + 1.0, pl.SENS_WIN_Z, pl.SENS_Z1 - 1.0)]
     cx, cy = b.CX, b.CY
     screen = [pl.to_desk_pt((cx + dx, cy + dy, s.Z_F)) for dx in (-50, 0, 50) for dy in (-30, 0, 30)]
@@ -258,7 +258,7 @@ def test_sensor_lead_path_clear(asm):
     by = sum(pl.LEAD_BAND_Y) / 2
     z0, z1 = pl.BASE_T + 0.3, pl.BASE_T + 2.5
     run1 = pl._box(lf.x - 1.5, lf.x + 1.5, by - 1.5, lf.y + 1.5, z0, z1)                     # forward to the band
-    rx0, rx1 = sorted((pl.SIDE * (pl.SENS_BOARD[0] / 2 - 4.0), lf.x + pl.SIDE * 1.5))
+    rx0, rx1 = sorted((pl.SENS_X + pl.SIDE * (pl.SENS_BOARD[0] / 2 - 4.0), lf.x + pl.SIDE * 1.5))
     run2 = pl._box(rx0, rx1, by - 1.5, by + 1.5, z0, z1)       # across into the pocket
     for name, part in asm.items():
         for seg in (plug, down, run1, run2):

@@ -117,6 +117,7 @@ SLACK_H = 10.0
 # header edge down, and its bottom edge rests on the base. The two top-corner holes are not used: pins or screws
 # through them run along Y, which fights the slide-in, and a screwdriver can't reach into the 12 mm-deep pocket.
 SENS_BOARD = (16.5, 16.6, 1.6)        # W (X), H (Z), T (Y; standard 1.6 PCB)
+SENS_X = 0.0                          # board centre (X); the voice plinth moves it to the front-left corner
 SENS_ELEM_DX = 9.75 - SENS_BOARD[0] / 2   # sensing element 9.75 from the left edge (seen from the front): +1.5
 SENS_ELEM_DZ = 8.3                    # ... and 8.3 up from the bottom edge
 SENS_ELEM_TOL = 1.0                   # the window still sees the element if it is off by this much
@@ -147,7 +148,7 @@ SENS_SKIN_T, SENS_SKIN_D = 0.5, 6.0
 SENS_SLOT_N, SENS_SLOT_W, SENS_SLOT_RIB, SENS_SLOT_H = 4, 0.7, 0.9, 5.0   # in the face: slot width, rib width, height
 SENS_SLOT_ANGLE = 28.0                # louvre angle in plan: shifts each slot 1.6 * tan(28) = 0.85 > 0.7 across the wall
 SENS_Y0 = P_D0 + FRONT_WALL           # front wall inner face
-SENS_WIN_X = SENS_ELEM_DX
+SENS_WIN_X = SENS_X + SENS_ELEM_DX
 SENS_WIN_Z = BASE_T + SENS_ELEM_DZ
 SENS_Z1 = BASE_T + SENS_BOARD[1] + 0.5
 
@@ -282,13 +283,13 @@ def sensor_board_box():
     """The VEML7700 board in its guides (desk frame)."""
     w, h, t = SENS_BOARD
     y = SENS_Y0 + SENS_GAP
-    return _box(-w / 2, w / 2, y, y + t, BASE_T, BASE_T + h)
+    return _box(SENS_X - w / 2, SENS_X + w / 2, y, y + t, BASE_T, BASE_T + h)
 
 
 def sensor_notch_x():
     """X range of the rim notch under the sensor's parts room (the base's tab is BASE_CLR narrower each side)."""
     w = SENS_BOARD[0]
-    return (-w / 2 + SENS_LIP, w / 2 - SENS_LIP)
+    return (SENS_X - w / 2 + SENS_LIP, SENS_X + w / 2 - SENS_LIP)
 
 
 def sensor_slot_xs():
@@ -371,17 +372,20 @@ def body():
     # light sensor: pocket (narrower than the board) + side guides, window through the front wall
     w, h, t = SENS_BOARD
     gy = SENS_Y0 + SENS_GAP
-    p = p.cut(_box(-w / 2 + SENS_LIP, w / 2 - SENS_LIP, SENS_Y0, gy, Z_CAV, SENS_Z1))          # in front: parts room
-    p = p.cut(_box(-w / 2 + SENS_LEDGE, w / 2 - SENS_LEDGE, gy, SENS_Y0 + SENS_POCKET_D, Z_CAV, SENS_Z1))
+    sx = SENS_X
+    p = p.cut(_box(sx - w / 2 + SENS_LIP, sx + w / 2 - SENS_LIP, SENS_Y0, gy, Z_CAV, SENS_Z1))  # in front: parts room
+    p = p.cut(_box(sx - w / 2 + SENS_LEDGE, sx + w / 2 - SENS_LEDGE, gy, SENS_Y0 + SENS_POCKET_D, Z_CAV, SENS_Z1))
     c = SENS_CLR
-    p = p.cut(_box(-w / 2 - c, w / 2 + c, gy - c, gy + t + c, Z_CAV, SENS_Z1))
+    p = p.cut(_box(sx - w / 2 - c, sx + w / 2 + c, gy - c, gy + t + c, Z_CAV, SENS_Z1))
     # The parts room runs in front of the rebate's edge (the front wall is 1.6, the rim 3.0), so the rim would stand
     # in the way of the chip as the board slides up from below (the print of 4adab06: "it can't get over the lip").
     # Notch the rim over the parts room, down to the underside; the base's sensor tab fills it again.
     p = p.cut(_box(*sensor_notch_x(), SENS_Y0, rebate()[2] + 0.01, -1, BASE_T))
     p = p.cut(sensor_cover_cut())
     # sensor lead: turns forward out of the passage foot and across into the sensor pocket
-    lx0, lx1 = sorted((SIDE * (w / 2 - SENS_LEDGE - 2.0), gx))
+    lx0, lx1 = sorted((sx + SIDE * (w / 2 - SENS_LEDGE - 2.0), gx))
+    lf = lead_foot().x                    # and past where the lead leaves the passage
+    lx0, lx1 = min(lx0, lf - 1.8), max(lx1, lf + 1.8)
     p = p.cut(_box(lx0, lx1, LEAD_BAND_Y[0], LEAD_BAND_Y[1], Z_CAV, BASE_T + LEAD_GROOVE_H))
     # ribbon tunnel back from the passage foot
     if REAR_EXIT == "cable":
