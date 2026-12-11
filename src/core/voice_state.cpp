@@ -1,0 +1,257 @@
+#include "core/voice_state.h"
+
+#include <ArduinoJson.h>
+
+#include <cmath>
+#include <cstdio>
+
+namespace {
+
+std::string str(JsonVariantConst v) {
+  const char* s = v.as<const char*>();
+  return s ? s : "";
+}
+
+VoicePhase parse_phase(const std::string& p) {
+  if (p == "listening") return VoicePhase::Listening;
+  if (p == "thinking") return VoicePhase::Thinking;
+  if (p == "speaking") return VoicePhase::Speaking;
+  return VoicePhase::Idle;
+}
+
+std::string escape(const std::string& s) {
+  std::string out;
+  for (char c : s) {
+    if (c == '"' || c == '\\') {
+      out += '\\';
+      out += c;
+    } else if (static_cast<unsigned char>(c) < 0x20) {
+      char buf[8];
+      snprintf(buf, sizeof(buf), "\\u%04x", c);
+      out += buf;
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+bool VoiceState::apply(std::string_view json, uint32_t now_ms) {
+  JsonDocument doc;
+  if (deserializeJson(doc, json.data(), json.size())) return false;
+  const std::string t = str(doc["t"]);
+  if (t.empty()) return false;
+
+  if (t == "hello") {
+    if (doc["server_time"].is<double>()) {
+      have_clock_ = true;
+      clock_base_s_ = doc["server_time"].as<double>();
+      clock_base_ms_ = now_ms;
+    }
+  } else if (t == "satellite") {
+    satellite_ = doc["online"].as<bool>();
+    if (!satellite_) phase_ = VoicePhase::Idle;
+  } else if (t == "mute") {
+    mute_ = doc["state"].as<bool>();
+  } else if (t == "state") {
+    const VoicePhase p = parse_phase(str(doc["phase"]));
+    const bool fu = doc["follow_up"].as<bool>();
+    if (p != VoicePhase::Idle && phase_ == VoicePhase::Idle) {
+      // A new turn: clear the last one's text and show the overlay again.
+      heard_.clear();
+      reply_.clear();
+      error_.clear();
+      reply_final_ = false;
+      dismissed_ = false;
+      level_db_ = -90.f;
+    }
+    if (p == VoicePhase::Listening && fu && !follow_up_) level_db_ = -90.f;
+    if (p == VoicePhase::Idle && phase_ != VoicePhase::Idle) idle_since_ms_ = now_ms;
+    phase_ = p;
+    follow_up_ = fu;
+  } else if (t == "level") {
+    const float db = doc["db"].as<float>();
+    if (std::fabs(db - level_db_) < 0.5f) return false;
+    level_db_ = db;
+  } else if (t == "heard") {
+    heard_ = str(doc["text"]);
+    if (reply_final_) {  // the first words of a follow-up: the last answer goes
+      reply_.clear();
+      reply_final_ = false;
+    }
+  } else if (t == "reply") {
+    reply_ = str(doc["text"]);
+    reply_final_ = doc["final"].as<bool>();
+  } else if (t == "timers") {
+    timers_.clear();
+    for (JsonVariantConst v : doc["list"].as<JsonArrayConst>()) {
+      VoiceTimer tm;
+      tm.id = str(v["id"]);
+      tm.label = str(v["label"]);
+      tm.duration_s = v["duration_s"].as<double>();
+      tm.ends_at = v["ends_at"].as<double>();
+      if (!tm.id.empty()) timers_.push_back(tm);
+    }
+  } else if (t == "sounds") {
+    catalog_.clear();
+    for (JsonVariantConst v : doc["catalog"].as<JsonArrayConst>()) {
+      VoiceSound s;
+      s.id = str(v["id"]);
+      s.display = str(v["display"]);
+      s.icon = str(v["icon"]);
+      s.offline = v["offline"].as<bool>();
+      if (!s.id.empty()) catalog_.push_back(s);
+    }
+    default_ = str(doc["default"]);
+    last_ = str(doc["last"]);
+  } else if (t == "sound") {
+    sound_.playing = doc["playing"].as<bool>();
+    if (!doc["sound"].isNull()) sound_.sound = str(doc["sound"]);
+    if (!doc["volume"].isNull()) sound_.volume = doc["volume"].as<int>();
+    sound_.ends_at = doc["ends_at"].is<double>() ? std::optional<double>(doc["ends_at"].as<double>()) : std::nullopt;
+    if (sound_.playing && !sound_.sound.empty()) last_ = sound_.sound;
+  } else if (t == "error") {
+    error_ = str(doc["message"]);
+  } else {
+    return false;  // ping and anything new: nothing shown changes
+  }
+  ++rev_;
+  return true;
+}
+
+void VoiceState::set_link(bool up, uint32_t now_ms) {
+  if (up == link_) return;
+  link_ = up;
+  if (!up) {
+    satellite_ = false;
+    if (phase_ != VoicePhase::Idle) idle_since_ms_ = now_ms;
+    phase_ = VoicePhase::Idle;
+    follow_up_ = false;
+    dismissed_ = true;
+  }
+  ++rev_;
+}
+
+bool VoiceState::overlay_visible(uint32_t now_ms) const {
+  if (dismissed_) return false;
+  if (phase_ != VoicePhase::Idle) return true;
+  return now_ms - idle_since_ms_ < kLingerMs && (!heard_.empty() || !reply_.empty() || !error_.empty());
+}
+
+double VoiceState::server_now(uint32_t now_ms) const {
+  if (!have_clock_) return 0;
+  return clock_base_s_ + static_cast<double>(now_ms - clock_base_ms_) / 1000.0;
+}
+
+double VoiceState::remaining_s(double ends_at, uint32_t now_ms) const {
+  if (!have_clock_) return 0;
+  const double r = ends_at - server_now(now_ms);
+  return r > 0 ? r : 0;
+}
+
+const VoiceSound* VoiceState::find_sound(const std::string& id) const {
+  for (const auto& s : catalog_) {
+    if (s.id == id) return &s;
+  }
+  return nullptr;
+}
+
+const VoiceSound* VoiceState::tile_sound() const {
+  if (sound_.playing) {
+    if (const VoiceSound* s = find_sound(sound_.sound)) return s;
+  }
+  if (const VoiceSound* s = find_sound(last_)) return s;
+  if (const VoiceSound* s = find_sound(default_)) return s;
+  return catalog_.empty() ? nullptr : &catalog_.front();
+}
+
+std::string voice_format_remaining(double seconds) {
+  long s = static_cast<long>(std::ceil(seconds > 0 ? seconds : 0));
+  char buf[16];
+  if (s >= 3600) {
+    snprintf(buf, sizeof(buf), "%ld:%02ld:%02ld", s / 3600, (s / 60) % 60, s % 60);
+  } else {
+    snprintf(buf, sizeof(buf), "%ld:%02ld", s / 60, s % 60);
+  }
+  return buf;
+}
+
+int voice_next_sleep_minutes(int current) {
+  static const int kSteps[] = {0, 15, 30, 60, 90};
+  for (int s : kSteps) {
+    if (s > current) return s;
+  }
+  return 0;
+}
+
+std::string voice_msg(std::string_view t) { return "{\"t\":\"" + std::string(t) + "\"}"; }
+
+std::string voice_msg_sound_play(const std::string& id) {
+  return "{\"t\":\"sound.play\",\"sound\":\"" + escape(id) + "\"}";
+}
+
+std::string voice_msg_sound_volume(int level) {
+  if (level < 0) level = 0;
+  if (level > VoiceState::kMaxVolume) level = VoiceState::kMaxVolume;
+  return "{\"t\":\"sound.volume\",\"level\":" + std::to_string(level) + "}";
+}
+
+std::string voice_msg_sound_minutes(int minutes) {
+  return minutes > 0 ? "{\"t\":\"sound.minutes\",\"n\":" + std::to_string(minutes) + "}"
+                     : std::string("{\"t\":\"sound.minutes\",\"n\":null}");
+}
+
+std::string voice_msg_timer_cancel(const std::string& id) {
+  return "{\"t\":\"timer.cancel\",\"id\":\"" + escape(id) + "\"}";
+}
+
+uint32_t voice_icon_cp(std::string_view name) {
+  struct Entry {
+    const char* name;
+    uint32_t cp;
+  };
+  static const Entry kIcons[] = {
+      {"mdi:waves", 0xF078D},     {"mdi:weather-pouring", 0xF0596}, {"mdi:wave", 0xF0F2E},
+      {"mdi:fan", 0xF0210},       {"mdi:sine-wave", 0xF095B},       {"mdi:music-note", 0xF0388},
+      {"mdi:weather-night", 0xF0594},
+  };
+  for (const auto& e : kIcons) {
+    if (name == e.name) return e.cp;
+  }
+  return 0;
+}
+
+std::optional<VoiceUrl> parse_voice_url(std::string_view url) {
+  constexpr std::string_view kScheme = "ws://";
+  if (url.substr(0, kScheme.size()) != kScheme) return std::nullopt;
+  std::string_view rest = url.substr(kScheme.size());
+  if (!rest.empty() && rest.back() == '/') rest.remove_suffix(1);
+  if (rest.empty() || rest.find('/') != std::string_view::npos || rest.find('@') != std::string_view::npos) {
+    return std::nullopt;
+  }
+  VoiceUrl u;
+  const size_t colon = rest.rfind(':');
+  std::string_view host = rest;
+  if (colon != std::string_view::npos) {
+    host = rest.substr(0, colon);
+    const std::string_view port = rest.substr(colon + 1);
+    if (port.empty() || port.size() > 5) return std::nullopt;
+    long p = 0;
+    for (char c : port) {
+      if (c < '0' || c > '9') return std::nullopt;
+      p = p * 10 + (c - '0');
+    }
+    if (p < 1 || p > 65535) return std::nullopt;
+    u.port = static_cast<uint16_t>(p);
+  }
+  if (host.empty() || host.size() > 253) return std::nullopt;
+  for (char c : host) {
+    const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' ||
+                    c == '-';
+    if (!ok) return std::nullopt;
+  }
+  u.host = std::string(host);
+  return u;
+}

@@ -1,0 +1,374 @@
+#include "ui/voice_overlay.h"
+
+#include <deque>
+#include <vector>
+
+#include "board/display.h"
+#include "ui/ui_internal.h"
+
+namespace {
+
+VoiceState* g_vs = nullptr;
+VoiceSend g_send = nullptr;
+uint32_t g_rev = 0xFFFFFFFF;
+uint32_t g_last_tick = 0;
+
+// Turn overlay: a bar across the bottom.
+lv_obj_t* g_bar = nullptr;
+lv_obj_t* g_bar_icon = nullptr;
+lv_obj_t* g_level = nullptr;
+lv_obj_t* g_heard = nullptr;
+lv_obj_t* g_reply = nullptr;
+std::string g_heard_text, g_reply_text;
+
+// Header marks: mute, voice offline, timer chips.
+lv_obj_t* g_mute = nullptr;
+lv_obj_t* g_offline = nullptr;
+lv_obj_t* g_chips = nullptr;
+std::vector<std::string> g_chip_ids;
+std::vector<lv_obj_t*> g_chip_labels;
+
+// Home tile (on the page, rebuilt with it) and the sounds popup (top layer).
+lv_obj_t* g_tile = nullptr;
+lv_obj_t* g_tile_icon = nullptr;
+lv_obj_t* g_tile_name = nullptr;
+lv_obj_t* g_tile_info = nullptr;
+bool g_tile_dirty = false;
+lv_obj_t* g_popup = nullptr;
+std::string g_popup_sig;
+std::deque<std::string> g_popup_ids;  // event user data for the popup's buttons (outlives page rebuilds)
+
+void send(const std::string& m) {
+  if (g_send != nullptr) g_send(m);
+}
+
+void set_text(lv_obj_t* l, std::string& cache, const std::string& text) {
+  if (l == nullptr || text == cache) return;
+  cache = text;
+  lv_label_set_text(l, text.c_str());
+}
+
+void show(lv_obj_t* o, bool on) {
+  if (o == nullptr) return;
+  if (on) {
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+  }
+}
+
+void clear_on_delete_cb(lv_event_t* e) {
+  auto** slot = static_cast<lv_obj_t**>(lv_event_get_user_data(e));
+  if (*slot == lv_event_get_target_obj(e)) *slot = nullptr;
+}
+
+// ---- turn overlay ----
+void bar_tap_cb(lv_event_t*) {
+  if (g_vs == nullptr) return;
+  if (g_vs->turn_active()) send(voice_msg("cancel"));
+  g_vs->dismiss();
+}
+
+void build_bar() {
+  const int w = kDisplayWidth, h = S(96);
+  g_bar = lv_obj_create(lv_layer_top());
+  lv_obj_remove_style_all(g_bar);
+  lv_obj_set_size(g_bar, w, h);
+  lv_obj_align(g_bar, LV_ALIGN_BOTTOM_MID, 0, 0);
+  lv_obj_set_style_bg_color(g_bar, lv_color_black(), 0);
+  lv_obj_set_style_bg_opa(g_bar, LV_OPA_90, 0);
+  lv_obj_set_style_border_side(g_bar, LV_BORDER_SIDE_TOP, 0);
+  lv_obj_set_style_border_width(g_bar, 2, 0);
+  lv_obj_set_style_border_color(g_bar, theme_accent(), 0);
+  lv_obj_remove_flag(g_bar, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_flag(g_bar, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(g_bar, bar_tap_cb, LV_EVENT_SHORT_CLICKED, nullptr);
+
+  g_bar_icon = ui_icon(g_bar, S(32), voice_mdi::kMicrophone, theme_accent());
+  lv_obj_align(g_bar_icon, LV_ALIGN_TOP_LEFT, kSideMargin, S(10));
+  g_level = lv_bar_create(g_bar);
+  lv_obj_set_size(g_level, S(36), S(6));
+  lv_obj_align_to(g_level, g_bar_icon, LV_ALIGN_OUT_BOTTOM_MID, 0, S(4));
+  lv_bar_set_range(g_level, 0, 100);
+  lv_obj_set_style_bg_color(g_level, theme_surface(), LV_PART_MAIN);
+  lv_obj_set_style_bg_color(g_level, theme_accent(), LV_PART_INDICATOR);
+
+  const int text_x = kSideMargin + S(56), text_w = w - text_x - kSideMargin;
+  g_heard = ui_label(g_bar, ui_font(S(18)), theme_text_dim(), "");
+  lv_obj_set_width(g_heard, text_w);
+  lv_label_set_long_mode(g_heard, LV_LABEL_LONG_MODE_DOTS);
+  lv_obj_set_pos(g_heard, text_x, S(8));
+  g_reply = ui_label(g_bar, ui_font_medium(S(22)), theme_text(), "");
+  lv_obj_set_size(g_reply, text_w, S(56));
+  lv_label_set_long_mode(g_reply, LV_LABEL_LONG_MODE_DOTS);
+  lv_obj_set_pos(g_reply, text_x, S(34));
+  lv_obj_add_flag(g_bar, LV_OBJ_FLAG_HIDDEN);
+}
+
+void update_bar(uint32_t now) {
+  const bool on = g_vs->overlay_visible(now);
+  show(g_bar, on);
+  if (!on) return;
+  const VoicePhase p = g_vs->phase();
+  std::string heard = g_vs->heard();
+  if (heard.empty() && p == VoicePhase::Listening) heard = g_vs->follow_up() ? "Anything else?" : "Listening...";
+  std::string reply = g_vs->reply();
+  if (reply.empty() && p == VoicePhase::Thinking) reply = "...";
+  if (!g_vs->error().empty()) reply = g_vs->error();
+  set_text(g_heard, g_heard_text, heard);
+  set_text(g_reply, g_reply_text, reply);
+  const float db = g_vs->level_db();
+  int pct = static_cast<int>((db + 60.f) * 2.f);  // -60 dBFS .. -10 dBFS
+  if (pct < 0 || p != VoicePhase::Listening) pct = 0;
+  if (pct > 100) pct = 100;
+  lv_bar_set_value(g_level, pct, LV_ANIM_OFF);
+  lv_obj_set_style_text_color(g_bar_icon, p == VoicePhase::Listening ? theme_accent() : theme_text_dim(), 0);
+}
+
+// ---- header marks ----
+void chip_cb(lv_event_t* e) {
+  const auto idx = reinterpret_cast<uintptr_t>(lv_event_get_user_data(e));
+  if (idx < g_chip_ids.size()) send(voice_msg_timer_cancel(g_chip_ids[idx]));
+}
+
+void build_marks() {
+  g_mute = ui_icon(lv_layer_top(), S(22), voice_mdi::kMicrophoneOff, lv_color_make(0xF4, 0x43, 0x36));
+  lv_obj_align(g_mute, LV_ALIGN_TOP_RIGHT, -8 - S(30), 4);
+  lv_obj_add_flag(g_mute, LV_OBJ_FLAG_HIDDEN);
+  g_offline = ui_icon(lv_layer_top(), S(18), voice_mdi::kMicrophoneOff, theme_text_dim());
+  lv_obj_align(g_offline, LV_ALIGN_TOP_LEFT, 8, 4);
+  lv_obj_add_flag(g_offline, LV_OBJ_FLAG_HIDDEN);
+  g_chips = lv_obj_create(lv_layer_top());
+  lv_obj_remove_style_all(g_chips);
+  lv_obj_set_size(g_chips, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(g_chips, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(g_chips, S(6), 0);
+  lv_obj_align(g_chips, LV_ALIGN_TOP_MID, 0, 2);
+  lv_obj_remove_flag(g_chips, LV_OBJ_FLAG_SCROLLABLE);
+}
+
+void rebuild_chips() {
+  lv_obj_clean(g_chips);
+  g_chip_ids.clear();
+  g_chip_labels.clear();
+  for (const auto& t : g_vs->timers()) {
+    lv_obj_t* c = lv_obj_create(g_chips);
+    lv_obj_remove_style_all(c);
+    lv_obj_set_size(c, LV_SIZE_CONTENT, S(26));
+    lv_obj_set_style_radius(c, S(13), 0);
+    lv_obj_set_style_bg_color(c, theme_surface(), 0);
+    lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_hor(c, S(8), 0);
+    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(c, S(4), 0);
+    lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(c, chip_cb, LV_EVENT_SHORT_CLICKED, reinterpret_cast<void*>(g_chip_ids.size()));
+    ui_icon(c, S(16), voice_mdi::kTimer, theme_accent());
+    g_chip_labels.push_back(ui_label(c, ui_font_medium(S(16)), theme_text(), ""));
+    g_chip_ids.push_back(t.id);
+  }
+}
+
+void update_marks(uint32_t now) {
+  show(g_mute, g_vs->muted());
+  show(g_offline, g_vs->offline());
+  const auto& ts = g_vs->timers();
+  bool same = ts.size() == g_chip_ids.size();
+  for (size_t i = 0; same && i < ts.size(); ++i) same = ts[i].id == g_chip_ids[i];
+  if (!same) rebuild_chips();
+  for (size_t i = 0; i < ts.size() && i < g_chip_labels.size(); ++i) {
+    std::string text = voice_format_remaining(g_vs->remaining_s(ts[i].ends_at, now));
+    lv_label_set_text(g_chip_labels[i], text.c_str());
+  }
+}
+
+// ---- sleep sounds: home tile and popup ----
+void close_popup() {
+  if (g_popup != nullptr) {
+    lv_obj_delete(g_popup);
+    g_popup = nullptr;
+    g_popup_sig.clear();
+  }
+  g_popup_ids.clear();
+}
+
+void popup_close_cb(lv_event_t*) { close_popup(); }
+
+void popup_sound_cb(lv_event_t* e) {
+  const char* id = static_cast<const char*>(lv_event_get_user_data(e));
+  const VoicePlaying& p = g_vs->sound();
+  send(p.playing && p.sound == id ? voice_msg("sound.stop") : voice_msg_sound_play(id));
+}
+
+void popup_volume_cb(lv_event_t* e) {
+  const int dir = static_cast<int>(reinterpret_cast<intptr_t>(lv_event_get_user_data(e)));
+  send(voice_msg_sound_volume(g_vs->sound().volume + dir));
+}
+
+int sleep_minutes_now(uint32_t now) {
+  const auto& e = g_vs->sound().ends_at;
+  return e ? static_cast<int>(g_vs->remaining_s(*e, now) / 60.0 + 0.5) : 0;
+}
+
+void popup_sleep_cb(lv_event_t*) {
+  send(voice_msg_sound_minutes(voice_next_sleep_minutes(sleep_minutes_now(lv_tick_get()))));
+}
+
+std::string popup_signature() {
+  const VoicePlaying& p = g_vs->sound();
+  std::string s = std::to_string(p.playing) + p.sound + "/" + std::to_string(p.volume) + "/" +
+                  std::to_string(p.ends_at ? static_cast<long>(*p.ends_at) : 0);
+  for (const auto& c : g_vs->catalog()) s += "|" + c.id;
+  return s;
+}
+
+void build_popup(uint32_t now) {
+  close_popup();
+  g_popup = lv_obj_create(lv_layer_top());
+  lv_obj_remove_style_all(g_popup);
+  lv_obj_set_size(g_popup, kDisplayWidth, kDisplayHeight);
+  lv_obj_set_style_bg_color(g_popup, lv_color_black(), 0);
+  lv_obj_set_style_bg_opa(g_popup, LV_OPA_80, 0);
+  lv_obj_add_flag(g_popup, LV_OBJ_FLAG_CLICKABLE);  // nothing under it takes taps
+  lv_obj_remove_flag(g_popup, LV_OBJ_FLAG_SCROLLABLE);
+  g_popup_sig = popup_signature();
+
+  lv_obj_t* panel = ui_box(g_popup, X(20), S(16), S(440), S(288));
+  lv_obj_set_style_bg_color(panel, theme_bg(), 0);
+  lv_obj_set_style_bg_opa(panel, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(panel, S(12), 0);
+  lv_obj_t* title = ui_label(panel, ui_font_medium(S(22)), theme_text(), "Sleep sounds");
+  lv_obj_set_pos(title, S(16), S(12));
+  lv_obj_t* close = ui::make_button(panel, S(440 - 56), S(6), S(48), S(40), popup_close_cb, nullptr);
+  lv_obj_center(ui_icon(close, S(24), mdi::kClose, theme_text()));
+
+  const VoicePlaying& p = g_vs->sound();
+  const auto& cat = g_vs->catalog();
+  for (size_t i = 0; i < cat.size() && i < 6; ++i) {
+    const int col = static_cast<int>(i % 3), row = static_cast<int>(i / 3);
+    lv_obj_t* b = ui::make_button(panel, S(12 + col * 140), S(56 + row * 78), S(132), S(70), popup_sound_cb,
+                                  (g_popup_ids.push_back(cat[i].id), g_popup_ids.back().c_str()));
+    const bool on = p.playing && p.sound == cat[i].id;
+    if (on) lv_obj_set_style_bg_color(b, theme_accent(), 0);
+    lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    const uint32_t cp = voice_icon_cp(cat[i].icon);
+    ui_icon(b, S(30), cp ? cp : voice_mdi::kMusicNote, theme_text());
+    ui_label(b, ui_font(S(16)), theme_text(), cat[i].display.c_str());
+  }
+
+  const int y = S(220);
+  lv_obj_t* minus = ui::make_button(panel, S(12), y, S(56), S(52), popup_volume_cb, reinterpret_cast<void*>(-1));
+  lv_obj_center(ui_icon(minus, S(28), mdi::kMinus, theme_text()));
+  lv_obj_t* vol = ui_label(panel, ui_font_medium(S(22)), theme_text(), "");
+  lv_label_set_text_fmt(vol, "Volume %d", p.volume);
+  lv_obj_set_pos(vol, S(78), y + S(14));
+  lv_obj_t* plus = ui::make_button(panel, S(186), y, S(56), S(52), popup_volume_cb, reinterpret_cast<void*>(1));
+  lv_obj_center(ui_icon(plus, S(28), mdi::kPlus, theme_text()));
+  lv_obj_t* sleep = ui::make_button(panel, S(256), y, S(172), S(52), popup_sleep_cb, nullptr);
+  const int mins = sleep_minutes_now(now);
+  std::string st = mins > 0 ? "Off in " + std::to_string(mins) + " min" : "Sleep timer";
+  lv_obj_center(ui_label(sleep, ui_font(S(18)), theme_text(), st.c_str()));
+}
+
+void tile_tap_cb(lv_event_t*) { send(voice_msg("sound.toggle")); }
+
+void tile_long_cb(lv_event_t*) {
+  lv_indev_t* indev = lv_indev_active();
+  if (indev != nullptr) lv_indev_wait_release(indev);
+  build_popup(lv_tick_get());
+}
+
+void update_tile(uint32_t now) {
+  if (g_tile == nullptr) return;
+  const VoiceSound* s = g_vs->tile_sound();
+  show(g_tile, s != nullptr);
+  if (s == nullptr) return;
+  const VoicePlaying& p = g_vs->sound();
+  const uint32_t cp = voice_icon_cp(s->icon);
+  const std::string icon = utf8_encode(cp ? cp : voice_mdi::kMusicNote);
+  lv_label_set_text(g_tile_icon, icon.c_str());
+  lv_obj_set_style_text_color(g_tile_icon, p.playing ? theme_accent() : theme_text_dim(), 0);
+  lv_label_set_text(g_tile_name, s->display.c_str());
+  std::string info;
+  if (!p.playing) {
+    info = "Off";
+  } else {
+    info = "Vol " + std::to_string(p.volume);
+    if (p.ends_at) info += "  " + voice_format_remaining(g_vs->remaining_s(*p.ends_at, now));
+  }
+  lv_label_set_text(g_tile_info, info.c_str());
+}
+
+void clock_tap_cb(lv_event_t*) { send(voice_msg("tap_listen")); }
+
+void screen_long_cb(lv_event_t* e) {
+  // Only the page background: a long-press on a tile still opens its detail popup.
+  if (lv_event_get_target_obj(e) != lv_event_get_current_target_obj(e)) return;
+  lv_indev_t* indev = lv_indev_active();
+  if (indev != nullptr) lv_indev_wait_release(indev);
+  send(voice_msg("tap_listen"));
+}
+
+}  // namespace
+
+namespace ui {
+
+void voice_screen_hooks(lv_obj_t* scr) {
+  if (g_vs == nullptr) return;
+  lv_obj_add_event_cb(scr, screen_long_cb, LV_EVENT_LONG_PRESSED, nullptr);
+}
+
+void voice_home_hooks(lv_obj_t* scr, lv_obj_t* clock) {
+  if (g_vs == nullptr) return;
+  if (clock != nullptr) {
+    lv_obj_add_flag(clock, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(clock, clock_tap_cb, LV_EVENT_SHORT_CLICKED, nullptr);
+  }
+  // The sleep-sound tile, right of the clock.
+  g_tile = make_button(scr, X(372), S(20), S(100), S(104), tile_tap_cb, nullptr);
+  lv_obj_add_event_cb(g_tile, tile_long_cb, LV_EVENT_LONG_PRESSED, nullptr);
+  lv_obj_add_event_cb(g_tile, clear_on_delete_cb, LV_EVENT_DELETE, &g_tile);
+  lv_obj_set_flex_flow(g_tile, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(g_tile, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  g_tile_icon = ui_icon(g_tile, S(36), voice_mdi::kMusicNote, theme_text_dim());
+  g_tile_name = ui_label(g_tile, ui_font(S(16)), theme_text(), "");
+  g_tile_info = ui_label(g_tile, ui_font(S(14)), theme_text_dim(), "");
+  g_tile_dirty = true;
+}
+
+}  // namespace ui
+
+void voice_ui_init(VoiceState* state, VoiceSend send_fn) {
+  g_vs = state;
+  g_send = send_fn;
+  build_bar();
+  build_marks();
+}
+
+bool voice_ui_wants_screen(uint32_t now_ms) {
+  return g_vs != nullptr && (g_vs->turn_active() || g_vs->overlay_visible(now_ms) || g_popup != nullptr);
+}
+
+void voice_ui_render(uint32_t now) {
+  if (g_vs == nullptr) return;
+  const bool tick = now - g_last_tick >= 1000;
+  const bool changed = g_vs->revision() != g_rev;
+  if (!changed && !tick && !g_tile_dirty && !g_vs->overlay_visible(now) && g_bar != nullptr &&
+      lv_obj_has_flag(g_bar, LV_OBJ_FLAG_HIDDEN)) {
+    return;
+  }
+  if (!changed && !tick && !g_tile_dirty) {
+    // Only the linger timeout can change what's shown.
+    if (!g_vs->overlay_visible(now)) show(g_bar, false);
+    return;
+  }
+  if (tick) g_last_tick = now;
+  g_rev = g_vs->revision();
+  g_tile_dirty = false;
+  update_bar(now);
+  update_marks(now);
+  update_tile(now);
+  if (g_popup != nullptr && popup_signature() != g_popup_sig) build_popup(now);
+}

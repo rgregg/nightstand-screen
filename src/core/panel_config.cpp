@@ -1,5 +1,7 @@
 #include "core/panel_config.h"
 
+#include "core/voice_state.h"
+
 namespace {
 bool valid_panel_char(char ch) {
   return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' ||
@@ -20,6 +22,11 @@ std::optional<std::string> validate(const PanelConfig& c) {
   for (char ch : c.panel) {
     if (!valid_panel_char(ch)) return "Panel name may only use letters, digits, '_' and '-'";
   }
+  if (!c.voice_url.empty()) {
+    if (!parse_voice_url(c.voice_url)) return "Voice server must look like ws://host:8765";
+    if (c.voice_token.size() < 16) return "Voice token is required with a voice server (voice-server token NAME)";
+  }
+  if (c.voice_token.size() > 128) return "Voice token is longer than 128 characters";
   return std::nullopt;
 }
 
@@ -34,6 +41,7 @@ PanelConfig merge_form(const PanelConfig& stored, const PanelConfig& form) {
   if (out.wifi_pass.empty() && out.wifi_ssid == stored.wifi_ssid) out.wifi_pass = stored.wifi_pass;
   if (out.mqtt_pass.empty() && out.mqtt_host == stored.mqtt_host) out.mqtt_pass = stored.mqtt_pass;
   if (out.admin_pass.empty()) out.admin_pass = stored.admin_pass;
+  if (out.voice_token.empty() && out.voice_url == stored.voice_url) out.voice_token = stored.voice_token;
   return out;
 }
 
@@ -42,6 +50,7 @@ PanelConfig setup_form_model(const PanelConfig& stored) {
   m.wifi_pass.clear();
   m.mqtt_pass.clear();
   m.admin_pass.clear();
+  m.voice_token.clear();
   return m;
 }
 

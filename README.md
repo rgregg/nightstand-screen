@@ -45,6 +45,10 @@ The board reboots into the new image; if it does not reach MQTT within 3 minutes
   require HTTP digest auth as user `admin`. POSTs with an `Origin`/`Referer` from another host are refused.
 - On the authenticated LAN form, a blank password field keeps the stored value only while the Wi-Fi SSID / MQTT host is unchanged, so a
   stored password is never sent to a new network or broker.
+- Voice (optional): the settings page takes a voice server URL (`ws://host:8765`) and a voice token
+  (`voice-server token <panel name>` on the server). With them the screen shows the voice overlay
+  ([docs/voice-assistant-design.md](docs/voice-assistant-design.md)); without them nothing changes. The token is
+  kept like the MQTT password: blank keeps it only while the URL is unchanged.
 - OTA: a new image must boot and reach MQTT within 3 minutes or the previous image boots again.
 - **Out of scope:** signed OTA images, secure boot and flash encryption. Anyone with the admin password, or
   USB access to the board, can install any firmware; the MQTT and Wi-Fi passwords in NVS are readable over

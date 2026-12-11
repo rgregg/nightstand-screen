@@ -13,13 +13,16 @@
 #include "board/ota.h"
 #include "board/portal.h"
 #include "board/touch_gt911.h"
+#include "board/voice_link.h"
 #include "core/brightness.h"
 #include "core/clock_source.h"
 #include "core/interaction.h"
 #include "core/page_model.h"
 #include "core/panel_blank.h"
 #include "core/protocol.h"
+#include "core/voice_state.h"
 #include "ui/ui.h"
+#include "ui/voice_overlay.h"
 
 #ifndef NS_FIRMWARE_VERSION
 #define NS_FIRMWARE_VERSION "dev"
@@ -51,6 +54,9 @@ PanelBlank g_blank;
 lv_obj_t* g_blank_obj = nullptr;
 std::string g_sleep_page;
 constexpr uint32_t kDefaultAwakeS = 20;
+
+// Voice assistant (optional): what the overlay shows, fed by board/voice_link.
+VoiceState g_voice;
 
 // A synthetic touch from POST /tap (admin auth), for testing the panel from the bench.
 uint32_t g_fake_until = 0;
@@ -182,8 +188,9 @@ void refresh_clock() {
 
 void refresh_status_line() {
   char buf[160];
-  snprintf(buf, sizeof(buf), "panel %s  -  wifi %s  -  mqtt %s  -  %s", g_cfg.panel.c_str(),
-           net_wifi_connected() ? "up" : "down", net_mqtt_connected() ? "up" : "down", NS_FIRMWARE_VERSION);
+  snprintf(buf, sizeof(buf), "panel %s  -  wifi %s  -  mqtt %s%s  -  %s", g_cfg.panel.c_str(),
+           net_wifi_connected() ? "up" : "down", net_mqtt_connected() ? "up" : "down",
+           !voice_enabled() ? "" : (voice_link_up() ? "  -  voice up" : "  -  voice down"), NS_FIRMWARE_VERSION);
   ui_set_status_line(buf);
 }
 
@@ -235,9 +242,12 @@ void update_backlight(uint32_t now) {
   const bool awake = g_setup_mode || static_cast<int32_t>(g_awake_until - now) > 0;
   // Sleeping = the screensaver, or (with the screensaver disabled) any page left alone past the timeout.
   const bool sleeping = screensaver || !awake;
+  // A voice turn wakes the panel only to its readable floor: the sleeping ceiling, kept readable.
+  const bool voice_wake = g_ui_active && voice_ui_wants_screen(now);
   std::optional<float> lux = light_sensor_lux();  // empty without a working sensor
   if (static_cast<int32_t>(g_fake_dark_until - now) > 0) lux = 0.f;
-  const uint8_t duty = g_brightness.update(lux, sleeping ? d.dim_pct : d.active_pct, sleeping, awake, dt);
+  const uint8_t duty =
+      g_brightness.update(lux, sleeping ? d.dim_pct : d.active_pct, sleeping, awake || voice_wake, dt);
   // Only the panel UI blanks: the setup screen never goes below the readable floor anyway.
   const PanelBlank::Step step = g_blank.on_duty(duty, g_brightness.is_dark(), g_ui_active);
   if (step == PanelBlank::Step::Unblank) unblank_panel(now);  // the page first, then the light
@@ -275,6 +285,16 @@ void handle_dark() {
 void handle_touch_debug() {
   if (!portal_guard(false)) return;
   portal_server().send(200, "text/plain", touch_debug_text());
+}
+
+void on_voice_message(std::string_view m) { g_voice.apply(m, millis()); }
+void on_voice_link(bool up) {
+  Serial.printf("[voice] link %s\n", up ? "up" : "down");
+  g_voice.set_link(up, millis());
+}
+void send_voice(const std::string& m) {
+  Serial.printf("[voice] -> %s\n", m.c_str());
+  voice_send(m);
 }
 
 void on_payload(std::string_view payload) {
@@ -344,6 +364,8 @@ void setup() {
     portal_server().on("/dark", HTTP_POST, handle_dark);
     ota_rollback_begin();
     ui_init(&g_state, send_event);
+    voice_begin(g_cfg);
+    if (voice_enabled()) voice_ui_init(&g_voice, send_voice);
     g_ui_active = true;
   }
   lv_timer_handler();
@@ -359,6 +381,7 @@ void loop() {
     update_backlight(millis());
   } else {
     net_loop();
+    voice_loop(on_voice_message, on_voice_link);
     const uint32_t now = millis();
     if (net_mqtt_connected()) {
       const uint32_t session = net_session();
@@ -392,7 +415,10 @@ void loop() {
     if (light_sensor_loop(now)) net_publish_lux(*light_sensor_lux());
     update_backlight(now);
     net_report_backlight(backlight_duty());
-    if (!g_blank.blanked()) ui_render(now);
+    if (!g_blank.blanked()) {
+      ui_render(now);
+      voice_ui_render(now);
+    }
   }
   const uint32_t t0 = millis();
   lv_timer_handler();

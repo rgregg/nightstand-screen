@@ -1,11 +1,15 @@
 # Voice assistant: design
 
-Status: draft for review (2026-12-11). No code yet. The hardware is in [voice-plinth.md](voice-plinth.md); the
+Status: phase 0 built (2026-12-11); see "Phase 0 status" under the build plan. The server is
+[rgregg/nightstand-voice](https://github.com/rgregg/nightstand-voice); its `docs/protocol.md` is the exact wire
+protocol and wins where this document and it differ. The hardware is in [voice-plinth.md](voice-plinth.md); the
 screen firmware it sits beside is in [design.md](design.md).
 
 ## Intent
 
-Each nightstand gets a voice assistant you can talk to from bed. Say the wake word, or tap the screen, then ask:
+Ryan's nightstand gets a voice assistant you can talk to from bed. Only one nightstand has voice; the other keeps
+its screen as it is. (The server and protocol still handle more than one satellite, so a second could be added
+later without changes.) Say the wake word, or tap the screen, then ask:
 turn things on and off, ask how warm it is, set a timer, ask a question, or say "play ocean noise" and go to sleep
 to it. The screen beside it shows that it is listening, what it heard, the answer, the timers and whether the mics
 are muted.
@@ -22,7 +26,8 @@ Home Assistant is used only to read and control devices. There is no Assist pipe
 
 - Feels seamless for the whole family: fast, forgiving of how people phrase things, and predictable.
 - Two interchangeable "brains" behind one tool layer, swapped with one line of config:
-  - **Realtime:** a speech-to-speech model (OpenAI Realtime, Gemini Live), continuous two-way audio, barge-in.
+  - **Realtime:** a speech-to-speech model (Gemini Live, GPT Live, ElevenLabs realtime, all through OpenRouter's
+    Realtime API), continuous two-way audio, barge-in.
   - **Chain:** speech-to-text, then Claude with tools, then ElevenLabs text-to-speech.
 - Tools: Home Assistant control and state, web search, timers, the sleep-sound player, and general answers from
   the model itself. Adding a tool (weather, calendar, shopping list) is one Python file.
@@ -57,14 +62,14 @@ These would make it a failure even if it technically works:
 
 ```mermaid
 flowchart LR
-  subgraph Plinth["Voice plinth (per nightstand)"]
+  subgraph Plinth["Voice plinth (Ryan's nightstand)"]
     MICS["2 mics"] --> XMOS["XMOS XU316<br/>AEC, noise suppression<br/>(Seeed I2S firmware)"]
     XMOS -- "I2S: processed mic audio" --> XIAO["XIAO ESP32-S3<br/>voice firmware<br/>wake word, mixer, sleep sounds"]
     XIAO -- "I2S: playback<br/>(also the AEC reference)" --> XMOS
     XMOS --> AMP["codec + class-D amp"] --> SPK["4 Ω speaker"]
     MUTE["rear mute switch<br/>GPIO4"] --> XIAO
   end
-  subgraph Screen["Screen (per nightstand)"]
+  subgraph Screen["Screen (Ryan's nightstand)"]
     SCR["Sunton ESP32-S3<br/>screen firmware"]
   end
   subgraph Komodo["Komodo host (LAN)"]
@@ -76,7 +81,7 @@ flowchart LR
   SCR <-- "WebSocket: JSON state + taps" --> VS
   SCR <-- "MQTT (unchanged)" --> ADDON["NSPanel Lovelace UI add-on"] --- HA
   VS <-- "WebSocket API<br/>(states, registry, services)" --> HA["Home Assistant"]
-  VS <-- "HTTPS / WSS" --> CLOUD["OpenAI / Gemini / Anthropic /<br/>ElevenLabs"]
+  VS <-- "HTTPS / WSS" --> CLOUD["OpenRouter (all models)<br/>ElevenLabs (chain STT/TTS)"]
 ```
 
 The XIAO and the screen are separate Wi-Fi clients. There is no wire between them besides power. Each one holds
@@ -88,7 +93,7 @@ its own WebSocket to the voice server, and the server ties a satellite to its sc
 |---|---|---|
 | XMOS XU316 (Seeed I2S firmware, flashed once) | Echo cancellation against the XIAO's playback, noise suppression, gain control, two processed mic channels out over I2S; drives the codec and amp | Decide anything. It has no network. |
 | XIAO voice firmware | Wake word; mute switch; the audio stream to and from the server; mixing TTS, sleep sounds and chimes, with volume, fades and ducking; sleep sounds and chimes in flash (and fetched sounds in PSRAM); timers it was told about (rings them even offline); OTA | Speech recognition, understanding, HA calls |
-| Voice server | Device sessions; picking one satellite when both hear the wake word; the brains; the tool layer; HA client; timers (source of truth); the turn log; serving the screen's state feed | Store audio from before a wake word (it never gets any) |
+| Voice server | Device sessions; picking one satellite if more than one hears the wake word; the brains; the tool layer; HA client; timers (source of truth); the turn log; serving the screen's state feed | Store audio from before a wake word (it never gets any) |
 | Screen firmware (new overlay) | Show listening state, level meter, what it heard, the answer, timers, mute, sleep-sound state; tap to talk; sleep-sound controls | Hear anything. The screen has no mic. |
 | Home Assistant | Device state and control, through its WebSocket API with a long-lived token | Any voice processing |
 | Eval harness (in the server repo) | Replay recorded and synthetic utterances through any brain, score pass/fail, compare runs | Touch real devices (it uses a fake HA) |
@@ -391,8 +396,18 @@ into a 5 mm gap over the nightstand top.
 
 ### Shape
 
-- **Language:** Python 3.12, asyncio. Every vendor here (OpenAI, Google, Anthropic, ElevenLabs) has an official
-  Python SDK, and audio glue (resampling, VAD, WAV/Opus) is easy there.
+- **Language:** Python 3.12, asyncio. Audio glue (resampling, VAD, WAV) is easy there.
+- **Model access: OpenRouter only.** Every model goes through one OpenRouter key (`openrouter-nightstand-voice`,
+  $25 limit): Claude and the other text models through chat completions, and the realtime brains through
+  OpenRouter's Realtime WebSocket API (`wss://openrouter.ai/api/alpha/realtime`, the OpenAI Realtime event
+  protocol). There is no direct OpenAI, Google or Anthropic key. The realtime adapter keeps its base URL and key
+  configurable so a direct provider could be added later, but none is configured. ElevenLabs stays for the chain's
+  STT and TTS: OpenRouter's audio endpoints only do batch transcription, with no streaming partials or end-of-speech
+  detection.
+- **Alpha risk.** OpenRouter's Realtime API is a public alpha: events, models and limits may change without notice,
+  and on 2026-12-11 it answered `403 Realtime is not available for this account` until access is enabled for the
+  account. OpenRouter's model pages also say Gemini 3.8 Live and GPT Live 1 don't accept tools, which would rule
+  them out as brains here (unverified until access works). The chain brain is the default and doesn't depend on it.
 - **One container**, one process. It listens on one port for device and screen WebSockets plus a small read-only
   web page (recent turns, device status, eval reports).
 - **One config file** (`voice.yaml`), which points at the entity file (`entities.yaml`). Both are in the repo.
@@ -405,7 +420,7 @@ into a 5 mm gap over the nightstand top.
 ```
 server/
   devices/      WebSocket endpoint, per-device sessions, satellite↔screen pairing, wake arbitration
-  brains/       Brain interface; realtime_openai.py, realtime_gemini.py, chain.py
+  brains/       Brain interface; chain.py; realtime.py (OpenAI Realtime protocol, via OpenRouter)
   speech/       STT and TTS adapters for the chain brain (ElevenLabs first)
   tools/        one file per tool; registry; per-provider schema adapters
   ha/           Home Assistant WebSocket client, entity file loader, resolver
@@ -431,29 +446,27 @@ brain: chain-haiku          # which of the brains below answers
 brains:
   chain-haiku:
     kind: chain
-    stt: { vendor: elevenlabs, model: scribe_v2_realtime }
-    llm: { vendor: anthropic, model: claude-haiku-5-5, effort: low }
+    stt: { vendor: elevenlabs, model: scribe_v3_live }
+    llm: { vendor: openrouter, model: anthropic/claude-haiku-5.5, effort: low }
     tts: { vendor: elevenlabs, model: eleven_flash_v2_5, voice: <voice id> }
   chain-sonnet:
     kind: chain
-    stt: { vendor: elevenlabs, model: scribe_v2_realtime }
-    llm: { vendor: anthropic, model: claude-sonnet-5-5, effort: low }
+    stt: { vendor: elevenlabs, model: scribe_v3_live }
+    llm: { vendor: openrouter, model: anthropic/claude-sonnet-5.5, effort: low }
     tts: { vendor: elevenlabs, model: eleven_flash_v2_5, voice: <voice id> }
-  openai-rt:
+  gemini-live:               # OpenRouter Realtime API (alpha)
     kind: realtime
-    vendor: openai
-    model: <current realtime model>
-    voice: <voice>
-  gemini-live:
+    vendor: openrouter
+    model: google/gemini-3.8-live
+  gpt-live:
     kind: realtime
-    vendor: google
-    model: <current Live native-audio model>
+    vendor: openrouter
+    model: openai/gpt-live-1
 
 prompt: prompts/system.md   # shared by every brain; its hash goes in every turn record
 
 devices:
-  voice-left:  { room: bedroom, side: left,  screen: nightstand-left }
-  voice-right: { room: bedroom, side: right, screen: nightstand-right }
+  voice-ryan: { room: bedroom, side: north, screen: nightstand-ryan }   # the one voice nightstand
 
 turns:
   follow_up_seconds: 5
@@ -615,7 +628,7 @@ Rules:
 ## Device ↔ server protocol
 
 One WebSocket per device, kept open all the time:
-`ws://<server>/v1/device?name=voice-left`, with `Authorization: Bearer <device token>`.
+`ws://<server>/v1/device?name=voice-ryan`, with `Authorization: Bearer <device token>`.
 
 - **Text frames** are JSON control messages: `{"t":"<type>", ...}`.
 - **Binary frames** are audio: a 4-byte header, then PCM.
@@ -654,14 +667,15 @@ it is ever needed.
 A **tap to talk** on the screen arrives at the server as `tap_listen`; the server sends the paired satellite
 `turn_start{turn, tap:true}` without a `wake`, and the satellite opens its mic exactly as after a wake word.
 
-**Wake arbitration (two nightstands).** Both satellites may hear one wake word. The server waits 150 ms after the
+**Wake arbitration (if a second satellite is ever added).** With one voice nightstand this never triggers; the
+server keeps it so a second satellite needs no protocol change. Two satellites may hear one wake word. The server waits 150 ms after the
 first `wake` and gives the turn to the highest `score` (ties: the device whose `room` matches the last turn); the
 others get `turn_reject`. The 150 ms is spent anyway while the pre-roll is buffered, so it costs no latency. A
 satellite never sends audio before `turn_start`.
 
 ### Screen messages
 
-`ws://<server>/v1/screen?name=nightstand-left`, same token scheme. JSON only.
+`ws://<server>/v1/screen?name=nightstand-ryan`, same token scheme. JSON only.
 
 | Direction | Message |
 |---|---|
@@ -706,8 +720,17 @@ The screen keeps its MQTT link to the NSPanel add-on exactly as it is. Voice is 
   opens a popup with the list of sounds from the catalog, volume and sleep timer. While a sound plays, the tile shows
   its name, the volume and the time left.
 
-**Tap to talk.** Tap the clock on the home page, or long-press (600 ms) anywhere on an awake screen. The
-existing rule still holds: the first tap on a sleeping or dark screen only wakes it.
+**Tap to talk.** Tap the clock on the home page, or long-press (600 ms) on the page background of an awake screen.
+(As built: the background only, because a long-press on a tile already opens its detail popup.) The existing rule
+still holds: the first tap on a sleeping or dark screen only wakes it.
+
+**As built in phase 0** (`src/core/voice_state.*` with native tests, `src/board/voice_link.*` on its own task with
+the links2004 WebSockets library, `src/ui/voice_overlay.cpp`): the sleep-sound tile sits right of the clock rather
+than under it (the date and the tile row leave no room below), the timer chips are centred at the top of every
+page, the mute mark sits left of the MQTT offline mark, and a small crossed-out mic at the top left is the
+"voice offline" mark. The settings page has two new fields, voice server (`ws://host:8765`) and voice token; the
+screen connects with its panel name, so the voice server's `screen:` name must match it. Not yet run on a real
+screen.
 
 **At night.** A voice turn wakes the screen only to its readable floor, not the add-on's active level; in a dark
 room the overlay draws dim text on black. When the turn ends the screen goes back to dark on the usual timeout.
@@ -773,7 +796,7 @@ Every turn, live or eval, writes one record (SQLite, plus a JSONL export):
 ```yaml
 # evals/cases/lights.yaml
 - id: bedroom-lamp-off-left
-  device: voice-left
+  device: voice-ryan
   audio: audio/lamp_off_ryan_01.wav      # or: say: "turn off my lamp"  (synthesised, see below)
   state: { light.bedside_left: on }      # fake HA starting state
   expect:
@@ -783,7 +806,7 @@ Every turn, live or eval, writes one record (SQLite, plus a JSONL export):
     reply_max_words: 8
 
 - id: ocean-start-night
-  device: voice-right
+  device: voice-ryan
   say: "play ocean noise"
   background: ocean@3                    # mixed over the device's own ocean noise at volume 3
   expect:
@@ -838,7 +861,7 @@ The first set is about 80 cases: 40 HA (every room, "my", ambiguity, confirm, re
 | Cloud model slow or erroring | Chain: one retry, then fall back to the configured backup brain for that turn. Realtime: falls back to the chain brain. Logged with the vendor error. |
 | HA down | Tools answer "I can't reach Home Assistant"; questions, timers and sleep sounds still work. |
 | Entity file broken | The server keeps the last good one and logs why; `voice-ents check` shows it. |
-| Both satellites hear the wake word | Arbitration picks one. |
+| Two satellites hear the wake word (only if a second is added) | Arbitration picks one. |
 | Turn runs on (TV, noise) | Hard limit `max_turn_seconds` (20 s), then the turn ends. |
 | False wake | No speech after it → turn ends after 4 s silently; logged with its score, so false wakes per night can be counted. |
 | AEC weak | Ducking still lets commands through; barge-in on TTS off; measured by the eval cases with ocean noise. |
@@ -904,8 +927,8 @@ Everything except the XIAO firmware can be built and tested now.
    so `sound.*` messages can be tested.
 3. **Use the ReSpeaker Lite as the laptop's mic** while it still has its USB firmware: same mics, same XMOS
    processing, same 4 Ω speaker (it plays USB audio on its speaker connector). Far-field tests from the bed are real.
-4. **Chain brain** (Scribe → Claude → ElevenLabs), then **realtime brains** (OpenAI, Gemini), all behind the
-   Brain interface.
+4. **Chain brain** (Scribe → Claude → ElevenLabs), then **realtime brains** (through OpenRouter's Realtime API),
+   all behind the Brain interface.
 5. **Tools:** HA, timers, web search, sounds.
 6. **Turn log and the eval harness**, with the first 80 cases and the fake HA. Run all brains; pick the default.
 7. **Screen overlay** in this repo, tested on a real screen against the server with the laptop client as the
@@ -914,6 +937,28 @@ Everything except the XIAO firmware can be built and tested now.
    listen to them on the real speaker through the ReSpeaker
    (USB) at night volume on the nightstand, adjust the high-pass.
 9. **Komodo stack** with secrets; the server runs there from this phase on.
+
+### Phase 0 status (2026-12-11)
+
+Done and pushed (server: rgregg/nightstand-voice `main`; overlay: this repo `main`). The server repo's
+`docs/phase0.md` has the details, the eval numbers and how to run everything.
+
+- Server, HA client, `entities.yaml` (23 entities in bedroom, bathroom and closet, checked against live HA).
+- Chain brain on OpenRouter (Claude Haiku 5.5 default, Sonnet 5.5 fallback). Eval set: 97 cases; Haiku passed
+  91/92 text cases, the one miss fixed and re-run.
+- Realtime brain adapter (OpenRouter Realtime API), tested against a local fake server; live runs blocked until
+  OpenRouter enables Realtime for the account.
+- Tools (HA, timers, web search, sounds), turn log, eval harness with fake HA, web page.
+- Laptop client (`voice-laptop`): ReSpeaker as the mic (selected by name), laptop speakers for replies and sleep
+  sounds. Push-to-talk by Enter; optional openWakeWord.
+- Sleep sounds: `.nsnd` tooling; ocean (CC0 clips over synthesised surf, 118 s) and rain (synthesised, 75 s);
+  a git-ignored local override for listening tests with audio we can't ship.
+- Screen overlay (above), built and unit tested; not yet flashed.
+- Komodo stack prepared (image, compose, secrets plan); not deployed.
+
+Still to do in phase 0: listen to the sounds on the real speaker at night volume, run the laptop client from the
+bed, flash the overlay on the real screen, deploy to Komodo, and pick the default brain once a realtime brain can
+be run.
 
 ### Phase 1: XIAO bring-up (first week after it arrives)
 
@@ -1001,8 +1046,8 @@ Checked against current docs or repos (2026-12-11):
 
 Not verified (check during the build):
 
-- Exact current model names for OpenAI Realtime and Gemini Live (both renamed often; Gemini's function-calling
-  details differ by model). The config names them, so this only affects the config.
+- Whether OpenRouter's realtime models accept tools (their model pages say Gemini 3.8 Live and GPT Live 1 don't),
+  and their audio formats, barge-in and latency: blocked until Realtime access is enabled for the account.
 - Whether the XIAO can safely write the TLV320AIC3204's volume registers while the XMOS owns the codec.
 - The I2S frame format (bit depth, channel order) of the 48 kHz image: read it off the bench.
 - The ElevenLabs Flash latency figure (vendor claims; measure with our own turn log).

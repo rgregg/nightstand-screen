@@ -88,6 +88,7 @@ void rebuild() {
   lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_add_event_cb(scr, gesture_cb, LV_EVENT_GESTURE, nullptr);
+  ui::voice_screen_hooks(scr);
 
   if (page != "cardThermo") ui::thermo_page_left();
   g_building = true;

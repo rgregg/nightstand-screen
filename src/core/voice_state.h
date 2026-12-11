@@ -1,0 +1,125 @@
+#pragma once
+// What the voice overlay shows, built from the voice server's screen messages (nightstand-voice
+// docs/protocol.md, "Screen <-> server"). Portable: no LVGL or Arduino, unit tested natively.
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+enum class VoicePhase { Idle, Listening, Thinking, Speaking };
+
+struct VoiceTimer {
+  std::string id, label;
+  double duration_s = 0;
+  double ends_at = 0;  // server clock, epoch seconds
+};
+
+struct VoiceSound {
+  std::string id, display, icon;  // icon: "mdi:waves"
+  bool offline = false;
+};
+
+struct VoicePlaying {
+  bool playing = false;
+  std::string sound;
+  int volume = 3;
+  std::optional<double> ends_at;  // sleep timer, server clock
+};
+
+class VoiceState {
+ public:
+  // The overlay stays this long after a reply ends (or the turn goes idle), unless tapped away.
+  static constexpr uint32_t kLingerMs = 8000;
+  static constexpr int kMaxVolume = 8;
+
+  // One text message from the server. Returns true if anything shown changed. Unknown messages are ignored.
+  bool apply(std::string_view json, uint32_t now_ms);
+  // The WebSocket link went up or down. Down clears the turn (a turn never survives a reconnect).
+  void set_link(bool up, uint32_t now_ms);
+
+  bool link_up() const { return link_; }
+  bool satellite_online() const { return satellite_; }
+  // The "voice offline" mark: configured, and the link or the satellite is down.
+  bool offline() const { return !link_ || !satellite_; }
+
+  VoicePhase phase() const { return phase_; }
+  bool follow_up() const { return follow_up_; }
+  float level_db() const { return level_db_; }
+  const std::string& heard() const { return heard_; }
+  const std::string& reply() const { return reply_; }
+  const std::string& error() const { return error_; }
+  bool muted() const { return mute_; }
+  const std::vector<VoiceTimer>& timers() const { return timers_; }
+  const std::vector<VoiceSound>& catalog() const { return catalog_; }
+  const VoicePlaying& sound() const { return sound_; }
+
+  // Whether the turn overlay (heard / reply / level) is up.
+  bool overlay_visible(uint32_t now_ms) const;
+  // A tap on the overlay hides it until the next turn.
+  void dismiss() { dismissed_ = true; ++rev_; }
+  // Whether a turn is open (listening, thinking or speaking): the screen wakes to its readable floor.
+  bool turn_active() const { return phase_ != VoicePhase::Idle; }
+
+  // The server's clock now, from hello.server_time and the local ms clock. 0 before any hello.
+  double server_now(uint32_t now_ms) const;
+  // Seconds left on a timer or the sleep timer, never negative.
+  double remaining_s(double ends_at, uint32_t now_ms) const;
+
+  // The sound the home tile shows: the playing one, else the last played, else the default. Null if none.
+  const VoiceSound* tile_sound() const;
+  const VoiceSound* find_sound(const std::string& id) const;
+
+  // Bumped on every change; the UI redraws when it moves.
+  uint32_t revision() const { return rev_; }
+
+ private:
+  bool link_ = false;
+  bool satellite_ = false;
+  VoicePhase phase_ = VoicePhase::Idle;
+  bool follow_up_ = false;
+  float level_db_ = -90.f;
+  std::string heard_, reply_, error_;
+  bool reply_final_ = false;
+  uint32_t idle_since_ms_ = 0;
+  bool dismissed_ = true;
+  bool mute_ = false;
+  std::vector<VoiceTimer> timers_;
+  std::vector<VoiceSound> catalog_;
+  std::string default_, last_;
+  VoicePlaying sound_;
+  bool have_clock_ = false;
+  double clock_base_s_ = 0;
+  uint32_t clock_base_ms_ = 0;
+  uint32_t rev_ = 0;
+};
+
+// "4:05" for 245 s, "1:02:03" for an hour or more.
+std::string voice_format_remaining(double seconds);
+// The sleep-timer steps the sounds popup cycles through: off, 15, 30, 60, 90 minutes.
+int voice_next_sleep_minutes(int current_minutes);
+
+// Messages the screen sends.
+std::string voice_msg(std::string_view t);  // {"t":"<t>"}
+std::string voice_msg_sound_play(const std::string& id);
+std::string voice_msg_sound_volume(int level);
+std::string voice_msg_sound_minutes(int minutes);  // 0 clears the sleep timer (n: null)
+std::string voice_msg_timer_cancel(const std::string& id);
+
+// "mdi:waves" -> its Material Design Icons code point, for the icons the voice catalog uses; 0 if unknown.
+uint32_t voice_icon_cp(std::string_view mdi_name);
+namespace voice_mdi {
+constexpr uint32_t kMicrophone = 0xF036C;
+constexpr uint32_t kMicrophoneOff = 0xF036D;
+constexpr uint32_t kTimer = 0xF051B;
+constexpr uint32_t kMusicNote = 0xF0388;
+constexpr uint32_t kWeatherNight = 0xF0594;
+constexpr uint32_t kVolumeHigh = 0xF057E;
+}  // namespace voice_mdi
+
+// ws://host[:port][/] -> parts. Only ws:// (LAN, no TLS in v1). Nullopt if malformed.
+struct VoiceUrl {
+  std::string host;
+  uint16_t port = 8765;
+};
+std::optional<VoiceUrl> parse_voice_url(std::string_view url);

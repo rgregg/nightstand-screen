@@ -168,6 +168,7 @@ void build_home(lv_obj_t* scr, const CardList& l) {
   lv_obj_add_event_cb(g_home_time, clear_on_delete_cb, LV_EVENT_DELETE, &g_home_time);
   lv_obj_add_event_cb(g_home_ampm, clear_on_delete_cb, LV_EVENT_DELETE, &g_home_ampm);
   lv_obj_add_event_cb(g_home_date, clear_on_delete_cb, LV_EVENT_DELETE, &g_home_date);
+  voice_home_hooks(scr, g_home_time);
 
   std::vector<const Item*> tiles;
   for (const auto& it : l.items) {

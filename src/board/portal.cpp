@@ -98,6 +98,9 @@ String form_html(const String& error) {
   b += field("Admin password (user \"admin\")", "apass", "", "password",
              c.admin_pass.empty() ? "required minlength=8" : "minlength=8 placeholder=\"(unchanged)\"");
   b += "<p class=hint>The admin password protects this page, firmware update and screenshots on your network.</p>";
+  b += field("Voice server (optional)", "vurl", esc(c.voice_url), "text", "placeholder=\"ws://host:8765\"");
+  b += field("Voice token", "vtok", "", "password", c.voice_token.empty() ? "" : "placeholder=\"(unchanged)\"");
+  b += "<p class=hint>From <code>voice-server token &lt;panel name&gt;</code>. Leave the server blank for no voice.</p>";
   b += "<p class=hint>Blank password fields keep the stored value.</p>"
        "<button type=submit>Save &amp; reboot</button></form>";
   if (!s_setup) b += "<p><a href=/update>Firmware update</a> &middot; <a href=/screenshot>Screenshot</a></p>";
@@ -129,6 +132,8 @@ void handle_save() {
   form.panel = arg("panel");
   form.tz = arg("tz");
   form.admin_pass = std::string(s_web.arg("apass").c_str());
+  form.voice_url = arg("vurl");
+  form.voice_token = arg("vtok");
   if (form.tz.empty()) form.tz = PanelConfig{}.tz;
   PanelConfig merged = apply_form(s_setup ? FormMode::Setup : FormMode::Authenticated, s_current, form);
   if (auto err = validate(merged)) {

@@ -52,6 +52,10 @@ void thermo_page_left();
 void build_popup_light(lv_obj_t* scr);
 void build_popup_shutter(lv_obj_t* scr);
 void build_notify(lv_obj_t* scr);
+// Voice (ui/voice_overlay.cpp); no-ops without a voice server. Every page's background takes a
+// long-press as tap-to-talk; the home page's clock takes a tap, and gets the sleep-sound tile.
+void voice_screen_hooks(lv_obj_t* scr);
+void voice_home_hooks(lv_obj_t* scr, lv_obj_t* clock);
 void notify_loop(uint32_t now_ms);
 
 }  // namespace ui
