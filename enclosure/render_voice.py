@@ -38,7 +38,7 @@ os.makedirs(RAW, exist_ok=True)
 W, H = 1600, 1100
 
 BLACK = "#3a3d42"; BODY = "#8a8f96"; BASE = "#6f8fae"; BRASS = "#d4a63a"; STEEL = "#c9ced4"; PCB = "#2f7d4f"
-RSPK = "#1f2328"; FOAM = "#e07b39"; PLUG = "#30343a"; WHITE = "#f0f0f0"; RED = "#c1121f"; XIAO = "#3b6fb6"
+RSPK = "#1f2328"; FOAM = "#34373c"; PLUG = "#30343a"; WHITE = "#f0f0f0"; RED = "#c1121f"; XIAO = "#3b6fb6"
 SENSOR = "#2f8f5f"; PORT = "#9a9a9a"
 
 STAND = {  # stand-in file -> colour
@@ -46,7 +46,7 @@ STAND = {  # stand-in file -> colour
     "board_led": "#ffffff", "board_usb": STEEL, "board_jack": "#222222", "board_spk_conn": WHITE,
     "board_xmos_parts": "#1c1c1c", "board_xiao": XIAO, "board_xiao_usb": STEEL,
     "spk_speaker": RSPK, "spk_cone": "#555a60", "foam_mic": FOAM, "foam_spk": FOAM, "wire_pwr": RED,
-    "wire_spk": "#e8c547",
+    "wire_spk": "#e8c547", "wire_mute": "#4a8fe0", "mute_switch": "#b9bec4", "feet": FOAM,
     "sensor": SENSOR, "port": PORT, "inserts": BRASS, "base_screws": STEEL,
 }
 
@@ -153,7 +153,18 @@ for name, cam in (
     part(p, stand("back"), "#55595f")
     part(p, body_mesh(), BODY)
     part(p, base_mesh(), BASE)
+    add_standins(p, ["mute_switch", "feet"])
     res[name] = finish(p, name, {}, cam)
+
+# ---------------- back: the mute switch and the rear socket ----------------
+p = new()
+part(p, stand("back"), "#55595f")
+part(p, body_mesh(), BODY)
+part(p, base_mesh(), BASE)
+add_standins(p, ["mute_switch", "port", "feet"])
+P = {"sw": (v.SW_X + 3.5, pl.P_D1 + 3.0, v.SW_Z + 2.5), "label": (v.SW_X + 4.0, pl.P_D1, v.SW_LABEL_Z),
+     "rear": (pl.PORT_X, pl.P_D1, pl.PORT_ZC), "feet": (38.0, 47.0, -v.FEET_H / 2)}
+res["back"] = finish(p, "back", P, {"pos": [(90, 330, 45), (0, 30, 12), (0, 0, 1)], "zoom": 1.6})
 
 # ---------------- front: the openings toward the bed ----------------
 p = new()
@@ -163,7 +174,7 @@ part(p, body_mesh(), BODY)
 part(p, base_mesh(), BASE)
 _, yu, zu = v.xiao_usb_mouth()
 (mrx, mrz), (mlx, mlz) = v.mic_xz()
-P = {"mic_r": (mrx, pl.P_D0, mrz), "mic_l": (mlx, pl.P_D0, mlz), "mute": (*_xz3(v.at(rs.BTN_MUTE), pl.P_D0),),
+P = {"mic_r": (mrx, pl.P_D0, mrz), "mic_l": (mlx, pl.P_D0, mlz),
      "sens": (pl.SENS_WIN_X, pl.P_D0, pl.SENS_WIN_Z), "xport": (pl.P_W / 2, yu, zu)}
 res["front"] = finish(p, "front", P, {"pos": [(170, -300, 110), (0, -10, 25), (0, 0, 1)], "zoom": 1.45})
 
@@ -181,27 +192,29 @@ def cutaway_mesh():
     return pv.read(path)
 
 
-WIRES = ["wire_pwr", "wire_spk"]
+WIRES = ["wire_pwr", "wire_spk", "wire_mute"]
 p = new()
 part(p, cutaway_mesh(), BODY)
 part(p, base_mesh(), BASE)
-add_standins(p, BOARD + ["spk_speaker", "foam_mic", "sensor", "port"] + WIRES)
+add_standins(p, BOARD + ["spk_speaker", "foam_mic", "sensor", "port", "mute_switch"] + WIRES)
 P = {"board": (-5.0, v.Y_PCB_B + rs.CAP_H, 34.0), "xiao": (40.0, v.Y_PCB_B + rs.XIAO_DROP, 24.0),
      "xport": (pl.P_W / 2, yu, zu + 5.0), "spk": (v.SPK_X - 10, v.SPK_Y + 10, v.Z_SPK_TOP),
      "wpwr": (34.5, v.CAV_Y0 + 3.0, 10.5), "wspk": (-19.5, v.CAV_Y0_SPK - 0.3, 17.5),
-     "sens": (pl.SENS_X, pl.SENS_Y0 + pl.SENS_GAP + 1.6, 18.0), "rear": (pl.PORT_X, pl.P_D1, pl.PORT_ZC)}
+     "sens": (pl.SENS_X, pl.SENS_Y0 + pl.SENS_GAP + 1.6, 18.0), "rear": (pl.PORT_X, pl.P_D1, pl.PORT_ZC),
+     "sw": (v.SW_X, v.CAV_Y1 - v.SW_BODY[1] / 2, v.SW_Z + v.SW_BODY[2] / 2),
+     "wmute": (v.PWR_CHAN[1] - 1.5, 30.0, (v.PWR_CHAN[2] + v.PWR_CHAN[3]) / 2 + 1.0)}
 res["fit_cut"] = finish(p, "fit_cut", P, {"pos": [(190, 250, 250), (0, -5, 8), (0, 0, 1)], "zoom": 1.3})
 
 # ---------------- fit check 1b: x-ray from the front (body ghosted): the mic side ----------------
 p = new()
 part(p, body_mesh(), BODY, edges=False, opacity=0.22)
 part(p, base_mesh(), BASE)
-add_standins(p, BOARD + ["spk_speaker", "foam_mic", "sensor", "port"] + WIRES)
+add_standins(p, BOARD + ["spk_speaker", "foam_mic", "sensor", "port", "mute_switch"] + WIRES)
 lx, lz = v.led_xz()
 r_ = v.COLLAR_OD / 2
 P = {"mic": (mlx, v.YM - 1.6, mlz + r_), "mic2": (mrx, v.YM - 1.6, mrz + r_), "led": (lx, v.YM - 1.6, lz + r_),
-     "mute": (*_xz3(v.at(rs.BTN_MUTE), v.YM - rs.BTN[2]),), "sens": (pl.SENS_X, pl.SENS_Y0 + pl.SENS_GAP, 18.0),
-     "spk": (v.SPK_X, v.SPK_Y, v.Z_SPK_TOP)}
+     "sens": (pl.SENS_X, pl.SENS_Y0 + pl.SENS_GAP, 18.0), "spk": (v.SPK_X, v.SPK_Y, v.Z_SPK_TOP),
+     "sw": (v.SW_X, v.CAV_Y1 - v.SW_BODY[1] / 2, v.SW_Z + v.SW_BODY[2] / 2)}
 res["fit_xray"] = finish(p, "fit_xray", P, {"pos": [(-190, -280, 190), (0, 0, 14), (0, 0, 1)], "zoom": 1.3})
 
 
@@ -250,12 +263,14 @@ BODY_STL = load(v.PRINT_NAMES["plinth"] + ".stl")
 p = new()
 part(p, BODY_STL, BODY)
 part(p, flip(stand("inserts"), 12.0), BRASS)
+part(p, flip(stand("mute_switch")), STAND["mute_switch"])
 bs = v.BASE_SCREWS
 P = {"ins": fpt(*bs[0], pl.BASE_T, 12), "ins2": fpt(*bs[2], pl.BASE_T, 12), "ins3": fpt(*bs[6], pl.BASE_T, 12),
      "ins4": fpt(*bs[4], pl.BASE_T, 12), "room": fpt(10.0, -26.0, pl.BASE_T),
      "spk": fpt(v.SPK_X, v.SPK_Y + 10, v.Z_SPK_TOP), "chan": fpt(34.5, v.CAV_Y0, 9.0),
      "chan2": fpt(-19.5, v.CAV_Y0_SPK, 16.0), "sens": fpt(pl.SENS_X, pl.SENS_Y0 + 6.0, pl.BASE_T),
-     "rear": fpt(pl.PORT_X, pl.port_y0(), pl.BASE_T)}
+     "rear": fpt(pl.PORT_X, pl.port_y0(), pl.BASE_T),
+     "sw": fpt(v.SW_X, v.CAV_Y1 - v.SW_BODY[1] - v.SW_LUG_L / 2, v.SW_Z - v.SW_BODY[2] / 2 + 1.0)}
 res["step_a"] = finish(p, "step_a", P, {"pos": [(-150, 170, 330), (0, -12, 20), (0, 0, 1)], "zoom": 1.25})
 
 
@@ -292,7 +307,7 @@ res["step_b"] = finish(p, "step_b", P, {"pos": [(60, 210, 85), (8, -26, 38), (0,
 p = new()
 part(p, BODY_STL, BODY)
 part(p, flip(stand("inserts")), BRASS)
-for n in BOARD + WIRES:
+for n in BOARD + WIRES + ["mute_switch"]:
     part(p, flip(stand(n)), STAND[n])
 part(p, flip(stand("spk_speaker"), 40.0), RSPK)
 part(p, flip(stand("spk_cone"), 40.0), "#555a60")
@@ -300,7 +315,8 @@ part(p, flip(stand("foam_spk"), 62.0), FOAM, edges=False)
 P = {"spk": fpt(v.SPK_X + rs.SPK[0] / 2, v.SPK_Y, 14, 40), "gasket": fpt(v.SPK_X + rs.SPK[0] / 2, v.SPK_Y + 10,
                                                                           v.SPK_FLOOR, 62),
      "ear": fpt(v.SPK_X, v.SPK_Y - rs.SPK_EAR_PITCH / 2 + 3.0, v.Z_CONE + 5, 40),
-     "lead": fpt(-19.5, v.CAV_Y0_SPK - 0.3, 14.5), "pwr": fpt(34.5, v.CAV_Y0 + 3.0, 7.5)}
+     "lead": fpt(-19.5, v.CAV_Y0_SPK - 0.3, 14.5), "pwr": fpt(33.5, v.CAV_Y0 + 3.0, 7.5),
+     "mute": fpt(v.PWR_CHAN[1] - 1.5, 30.0, 8.0)}
 res["step_c"] = finish(p, "step_c", P, CAM_IN)
 
 # ---------------- the base from above, with the speaker's gasket and the screws under it ----------
@@ -315,9 +331,7 @@ hole = pv.Cylinder(center=(v.SPK_X, v.SPK_Y, 12.75), direction=(0, 0, 1), radius
                    resolution=64)
 gasket = gasket.triangulate().boolean_difference(hole.triangulate())
 part(p, gasket, FOAM, edges=False)
-for x, y in pl.FEET:
-    part(p, pv.Cylinder(center=(x, y, -EXD - 10), direction=(0, 0, 1), radius=5, height=v.FEET_H, resolution=48),
-         "#1d1f22")
+part(p, stand("feet").translate((0, 0, -EXD - 10 + v.FEET_H / 2), inplace=False), FOAM)
 (fx0, fx1, fy0, _), (rx0, rx1, ry0, ry1) = v.rim_notches()
 P = {"bscr": (48.2, 48, -EXD + 0.5), "bscr2": (bs[0][0], bs[0][1], -EXD + 0.5),
      "gasket": (v.SPK_X + w / 2, v.SPK_Y, 13.5), "grille": (v.SPK_X, v.SPK_Y + 10, v.SPK_FLOOR),
@@ -327,17 +341,36 @@ P = {"bscr": (48.2, 48, -EXD + 0.5), "bscr2": (bs[0][0], bs[0][1], -EXD + 0.5),
      "recess": (v.SPK_X - w / 2 - 0.4, v.SPK_Y - 20, pl.BASE_T)}
 res["parts_base"] = finish(p, "parts_base", P, {"pos": [(170, -200, 230), (0, 10, 0), (0, 0, 1)], "zoom": 1.25})
 
+# ---------------- the TPU parts, as printed ----------------
+p = new()
+tf = load(v.TPU_NAMES["feet"] + ".stl").translate((-75, -10, 0), inplace=False)
+ts = load(v.TPU_NAMES["seals"] + ".stl").translate((-44, 30, 0), inplace=False)
+tg = load(v.TPU_NAMES["gasket"] + ".stl").translate((28, 0, 0), inplace=False)
+for m in (tf, ts, tg):
+    part(p, m, "#45494f")
+d_, h_f = v.TPU_FOOT
+P = {"tfeet": (-75 + d_ / 2, -10 - d_ / 2 + 1, h_f), "tseal": (-44 + v.SEAL_LIP[1], 30, v.SEAL_H),
+     "tseal2": (-44 + 2 * (2 * v.SEAL_R[1] + 4) - v.SEAL_LIP[1], 30, v.SEAL_H),
+     "tgasket": (28 + w / 2 - 2, 0, v.GASKET_T), "tlip": (28 + v.GASKET_LIP[0] * 0.7, v.GASKET_LIP[0] * 0.7,
+                                                          v.GASKET_T + v.GASKET_LIP[2])}
+res["tpu"] = finish(p, "tpu", P, {"pos": [(30, -160, 170), (-15, 8, 0), (0, 0, 1)], "zoom": 1.3})
+
 # ---------------- annotated images ----------------
 # (render, [(point id, label offset, starts a new number)]): an entry that doesn't start a new number repeats the last.
 # Numbers follow the keys in docs/voice-plinth.md.
 CALLOUTS = [
-    ("front", "voice_front", [("mic_l", (-40, 40), 1), ("mic_r", (40, 40), 0), ("mute", (45, 45), 1),
+    ("back", "voice_back", [("sw", (40, -45), 1), ("label", (40, 40), 1), ("rear", (-40, -40), 1),
+                            ("feet", (45, 30), 1)]),
+    ("tpu", "voice_tpu_parts", [("tfeet", (-40, -40), 1), ("tseal", (-30, -50), 1), ("tseal2", (30, -50), 0),
+                                ("tgasket", (45, 30), 1), ("tlip", (40, -45), 1)]),
+    ("front", "voice_front", [("mic_l", (-40, 40), 1), ("mic_r", (40, 40), 0),
                               ("sens", (-45, 40), 1), ("xport", (50, -20), 1)]),
     ("fit_cut", "voice_fit_cut", [("board", (-40, -45), 1), ("xiao", (45, -40), 1), ("xport", (50, 20), 1),
                                   ("spk", (-40, -40), 1), ("wpwr", (45, 30), 1),
-                                  ("sens", (-45, -30), 1), ("rear", (-40, 40), 1)]),
+                                  ("sens", (-45, -30), 1), ("rear", (-40, 40), 1), ("sw", (40, -40), 1),
+                                  ("wmute", (45, 35), 1)]),
     ("fit_xray", "voice_fit_xray", [("mic", (-30, -50), 1), ("mic2", (40, -45), 0), ("led", (10, -55), 1),
-                                    ("mute", (45, 30), 1), ("sens", (-45, 30), 1), ("spk", (-45, -30), 1)]),
+                                    ("sens", (-45, 30), 1), ("spk", (-45, -30), 1), ("sw", (45, -30), 1)]),
     ("fit_section", "voice_fit_section", [("led", (-40, 30), 1), ("top", (-40, -35), 1), ("bot", (-40, 35), 0),
                                           ("spk", (40, -20), 1), ("grille", (40, 30), 1), ("slot", (40, -40), 1)]),
     ("fit_section_mic", "voice_fit_section_mic", [("hole", (-45, 0), 1), ("foam", (-40, -40), 1),
@@ -346,14 +379,14 @@ CALLOUTS = [
     ("step_a", "voice_step_a", [("ins", (40, 30), 1), ("ins2", (-40, -30), 0), ("ins3", (-40, 30), 0),
                                 ("ins4", (40, 30), 0), ("room", (45, -30), 1), ("spk", (-40, 40), 1),
                                 ("chan", (40, -40), 1), ("chan2", (-40, -40), 0), ("sens", (40, 40), 1),
-                                ("rear", (-40, 30), 1)]),
+                                ("rear", (-40, 30), 1), ("sw", (40, 40), 1)]),
     ("step_b", "voice_step_b", [("collar", (-30, -50), 1), ("foam", (-40, 40), 1), ("foam2", (0, 50), 0),
                                 ("foam3", (40, 40), 0), ("groove", (-45, -30), 1), ("end", (-45, 30), 1),
                                 ("end2", (45, 30), 0), ("relief", (40, 40), 1), ("xport", (50, 10), 1),
                                 ("board", (-40, -40), 1), ("xiao", (45, -20), 1), ("pads", (45, -40), 1),
                                 ("sens", (-45, 30), 1)]),
     ("step_c", "voice_step_c", [("spk", (-50, 20), 1), ("ear", (45, 20), 1), ("gasket", (45, -20), 1),
-                                ("lead", (-50, -30), 1), ("pwr", (50, 30), 1)]),
+                                ("lead", (-50, -30), 1), ("pwr", (50, 30), 1), ("mute", (50, -30), 1)]),
     ("parts_base", "voice_parts_base", [("bscr", (45, 20), 1), ("bscr2", (45, 20), 0),
                                         ("recess", (-50, -20), 1), ("gasket", (50, -20), 1), ("grille", (40, 40), 1),
                                         ("groove", (-40, -40), 1), ("tab", (-30, 45), 1), ("tab2", (40, 40), 0),

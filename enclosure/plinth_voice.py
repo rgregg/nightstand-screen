@@ -17,11 +17,14 @@ Layout (seen from the front; drawn for the slab's channel on the left, SIDE = -1
 - Board: mic face 2.2 behind a 2.0 front wall (Y -30.8), centre 9.5 right of centre and 20.2 up. XIAO end on the
   right: its USB-C faces a 8.5 x 13 opening in the right wall, so it can be flashed without opening anything. XMOS
   end (USB-C, jack, speaker connector) on the left.
-- Mics: 71 apart at 20.2 up, each behind a 2.0 hole in the front face, sealed by a printed collar and a foam ring.
-- RGB LED (and the small red LED): sealed like a mic, by a collar and a foam ring round both, so no light gets into
+- Mics: 71 apart at 20.2 up, each behind a 2.0 hole in the front face, sealed by a printed collar and a TPU seal
+  ring (on the PCB).
+- RGB LED (and the small red LED): sealed like a mic, by a collar and a TPU seal ring round both, so no light gets into
   the board room (or on to the sensor). No window by default (it would shine at the bed); LED_WINDOW = "skin" or
   "slot" opens one.
-- Mute button: a 4.5 hole in the front face over it; the Usr button gets a recess.
+- Mute: a toggle switch on the back face (lever down = muted, "MUTE" engraved under it), wired to the XIAO's D3
+  (GPIO4) and GND, so the ESP32 owns mute and Home Assistant sees it. The board's own Mute and Usr buttons are
+  covered (recesses only); they still work with the plinth open.
 - Light sensor: moved from the middle to the front-left corner, beside the board's XMOS end (the board takes the
   middle). Same pocket, guides, rim notch and louvres; the lead drops straight down the cable passage into it.
 - Power: one rear USB-C. 5 V and GND are soldered to the XIAO's 5V and GND pads (they feed the ReSpeaker through the
@@ -71,29 +74,47 @@ BOARD_CAV = (-33.4, CAV_X, Y_FRONT_IN, -21.8)        # x0, x1, y0, y1 (z: base t
 
 # --- speaker: cone down in the base's recess, behind the slot ---
 SPK_FLOOR = 1.6                       # base floor under the speaker (the grille)
-SPK_FOAM = 1.0                        # foam gasket on the speaker's face, compressed (1.5 mm foam)
+SPK_FOAM = 1.0                        # TPU gasket on the speaker's face, squeezed (0.6 plate + 0.8 lip, free)
 Z_CONE = SPK_FLOOR + SPK_FOAM
 Z_SPK_TOP = Z_CONE + rs.SPK[2]        # 24.6: the body's underside clamps here
 SPK_X, SPK_Y = 3.15, 22.0             # speaker centre
 SPK_CLR = 0.4                         # speaker in its base recess, each side
 GRILLE_D, GRILLE_HOLE, GRILLE_PITCH = 34.0, 2.4, 3.4
-FEET_H = 5.0                          # recommended foot height (the speaker fires into this gap)
+FEET_H = 5.0                          # foot height (the speaker fires into this gap): the TPU feet below
 CAV_Y1 = 55.5                         # back wall 2.5
 CAV_Y0 = -1.0                         # behind the slot (2.4+ of wall to the slot's back face)
 CAV_Y0_SPK = -3.3                     # below the speaker's top: room for the speaker's front face
 
 # wire channels through the solid under the slot, from the board room to the speaker room (x0, x1, z0, z1)
-PWR_CHAN = (31.5, 37.5, 7.0, 11.0)    # XIAO 5V / GND -> rear socket (clear of the right tongue screw's driver path)
+PWR_CHAN = (31.5, 39.5, 7.0, 11.0)    # XIAO 5V / GND -> rear socket, and the mute pair -> the mute switch (clear of
+                                      # the right tongue screw's driver path)
 SPK_CHAN = (-22.5, -16.5, 12.0, 20.0)  # speaker lead -> the board's speaker connector
 
 # --- acoustic and light openings in the front face ---
 MIC_HOLE_D = 2.0
-COLLAR_OD, COLLAR_ID, COLLAR_H = 9.5, 6.0, 0.6   # foam ring (9.5 OD x 6 ID, 2 mm thick) between collar and PCB
-FOAM_T = MIC_GAP - COLLAR_H                      # 1.6 compressed (20 %: the board slides over the rings)
-# LEDs: a third collar and foam ring, like the mics', round both (they fit in 3.6 across); closed by default
+COLLAR_OD, COLLAR_ID, COLLAR_H = 9.5, 6.0, 0.6   # a TPU seal ring (below) between each collar and the PCB
+COLLAR_CH = 0.4                                  # chamfer round each collar's face: the seal's lip rides up on to it
+FOAM_T = MIC_GAP - COLLAR_H                      # 1.6: the seal ring's height once squeezed
+
+# --- soft parts, printed in TPU 95A, black (Ryan, 2026-12-10), instead of foam and stick-on feet ---
+# Seal rings: solid TPU 95A hardly squeezes, so each ring is a flat base glued to the PCB round a mic (or the LEDs)
+# with a thin conical lip standing off it. The ring travels with the board as it drops in (a ring on the collar would
+# have to let the 1.28 mic pass through it), its lip tip 0.2 clear of the wall, then rides up the collar's chamfer and
+# is squeezed 0.4 against the collar's face. Printed flat, base down, no supports.
+SEAL_R = (3.0, 4.5)                   # base ring: inner, outer radius (clear of the mic body and the LED pair)
+SEAL_BASE_T = 0.6
+SEAL_H = 2.0                          # PCB face -> lip tip, free (squeezed to FOAM_T)
+SEAL_LIP = (0.6, 4.5, 3.9)            # wall (radial), outer radius at its root, at its tip
+# Speaker gasket: a flat plate on the speaker's face with a lip round the grille, squeezed by the body's clamp
+GASKET_T = 0.6
+GASKET_LIP = (19.0, 0.7, 0.8)         # radius (inner edge), wall, height free (squeezed to SPK_FOAM - GASKET_T)
+# Feet: a puck with a peg pressed into the base's 10 x 1.0 foot recess; the speaker fires into the gap they leave
+TPU_FOOT = (11.5, 5.0)                # puck d, height (the gap under the base)
+TPU_PEG = (pl.FOOT_D + 0.2, pl.FOOT_H - 0.1)       # 0.2 interference in the recess
+# LEDs: a third collar and seal ring, like the mics', round both (they fit in 3.6 across); closed by default
 LED_WINDOW = "none"                   # "none" (closed: no glow at the bed), "skin" (0.4 skin), "slot" (open)
 LED_SLOT = (1.6, 4.4)                 # X, Z
-MUTE_HOLE_D = 4.5                     # through the front face over the Mute button's cap (chamfered 0.8 outside)
+# Mute and Usr buttons: covered (the mute switch is on the back now); the board's own buttons still work with it out
 BTN_RECESS = (5.6, 4.2, 0.7)          # over each button (4.6 x 3.2, 2.59 tall: 0.39 past the gap): X, Z, depth;
                                       # run down to the underside so the button passes as the board drops in
 
@@ -101,6 +122,23 @@ BTN_RECESS = (5.6, 4.2, 0.7)          # over each button (4.6 x 3.2, 2.59 tall: 
 XIAO_PORT = (8.5, 13.0, 1.5)          # Y, Z, corner radius (passes a USB-C plug's overmold, 6.5 x 12.4)
 XIAO_SWEEP = 0.6                      # relief in the right wall's inside under the port: the receptacle's mouth
                                       # (0.16 past the wall's face) passes it as the board drops into its groove
+
+# --- mute switch on the back face (Ryan, 2026-12-10): position = state, lever DOWN = muted ---
+# MTS-102: the common SPDT on-on mini toggle (6 mm bushing), used as SPST (common lug + one end lug) between the XIAO's
+# D3 (GPIO4, internal pull-up) and GND. Nut-mounted through the back wall; two ribs either side of its body stop it
+# turning. Sizes (typical MTS-102 datasheet; check yours): body 7.8 x 12.8 (X, Z) x 9.6 deep, lugs 4.5 more, bushing
+# M6 x 0.75, 6.0 long, lever 10 long; nut 2.0 thick, 8.0 across flats, with a lock washer 0.5.
+SW_X, SW_Z = 37.0, 14.3               # back face, right half: between the pillar (27, 51.5) and the screw (48.2, 48)
+SW_BODY = (7.8, 9.6, 12.8)            # X, Y (behind the wall), Z
+SW_LUG_L = 4.5
+SW_BUSH = (6.0, 6.0)                  # thread d, length past the body
+SW_NUT = (8.0, 2.0, 0.5)              # across flats, thickness, lock washer
+SW_LEVER = (2.4, 10.0)                # d, length past the bushing
+SW_HOLE_D = 6.4
+SW_CLR = 0.2                          # body between its ribs, each side
+SW_RIB = (1.6, 6.0)                   # thickness (X), depth (Y) off the wall's inside
+SW_LABEL = ("MUTE", 3.5, 0.6)         # engraved under the switch (lever down = muted): text, height, depth
+SW_LABEL_Z = 5.6
 
 # light sensor: the plain pocket, moved to the front-left corner (plinth.SENS_X), beside the board's XMOS end
 SENS_X = -42.9                        # pocket -51.45 .. -34.35: 2.55 of side wall, 0.95 to the board room
@@ -185,7 +223,7 @@ def mic_xz():
 
 
 def collar_xz():
-    """Every collar + foam ring: the two mics and the LEDs."""
+    """Every collar + seal ring: the two mics and the LEDs."""
     return mic_xz() + [led_xz()]
 
 
@@ -275,10 +313,9 @@ def body():
     p = p.cut(_box(x0 - END_CLR, x1 + END_CLR, YM - GROOVE_CLR, Y_PCB_B + GROOVE_CLR, Z_CEIL - 0.01, Z_GROOVE1))
     # on the front wall's inside: mic collars, the LED's light collar, the end blocks
     for x, z in collar_xz():
-        p = p.union(_ycyl(x, z, COLLAR_OD, Y_FRONT_IN - 0.01, Y_FRONT_IN + COLLAR_H).cut(
-            _ycyl(x, z, COLLAR_ID, Y_FRONT_IN - 1, Y_FRONT_IN + COLLAR_H + 1)))
+        p = p.union(collar(x, z))
     p = p.union(end_blocks())
-    # through the front face: mic holes, the LED window, the mute button; recesses over the buttons
+    # through the front face: mic holes, the LED window; recesses over the buttons
     for x, z in mic_xz():
         p = p.cut(_ycyl(x, z, MIC_HOLE_D, pl.P_D0 - 1, Y_FRONT_IN + 1))
     x, z = led_xz()
@@ -292,10 +329,10 @@ def body():
     bw, bh, bd = BTN_RECESS
     for bx, bz in (at(rs.BTN_MUTE), at(rs.BTN_USR)):
         p = p.cut(_box(bx - bw / 2, bx + bw / 2, Y_FRONT_IN - bd, Y_FRONT_IN + 1, pl.Z_CAV, bz + bh / 2))
-    mx, mz = at(rs.BTN_MUTE)
-    p = p.cut(_ycyl(mx, mz, MUTE_HOLE_D, pl.P_D0 - 1, Y_FRONT_IN + 1))
-    p = p.cut(cq.Workplane("XZ").workplane(offset=-(pl.P_D0 + 0.8)).center(mx, mz).circle(MUTE_HOLE_D / 2)
-              .workplane(offset=0.8).circle(MUTE_HOLE_D / 2 + 0.8).loft())
+    # the mute switch: its hole through the back wall, ribs either side of its body, the label under it
+    p = p.cut(_ycyl(SW_X, SW_Z, SW_HOLE_D, CAV_Y1 - 1, pl.P_D1 + 1))
+    p = p.union(sw_ribs())
+    p = p.cut(sw_label())
     # the XIAO's USB-C, through the right wall, and the relief its mouth drops past
     _, yc, zc = xiao_usb_mouth()
     py, pz, pr = XIAO_PORT
@@ -305,6 +342,51 @@ def body():
     uw = rs.XIAO_USB[1]
     p = p.cut(_box(CAV_X - 0.1, CAV_X + XIAO_SWEEP, yc - uw / 2 - 0.4, yc + uw / 2 + 0.4, pl.Z_CAV, zc))
     return p
+
+
+def collar(x, z):
+    """A collar on the front wall's inside, its face's outer edge chamfered (the seal's lip rides up on to it)."""
+    c = (cq.Workplane("XZ").workplane(offset=-(Y_FRONT_IN - 0.01)).center(x, z).circle(COLLAR_OD / 2)
+         .extrude(-(COLLAR_H + 0.01)).faces(">Y").edges().chamfer(COLLAR_CH))
+    return c.cut(_ycyl(x, z, COLLAR_ID, Y_FRONT_IN - 1, Y_FRONT_IN + COLLAR_H + 1))
+
+
+def sw_ribs():
+    """Two ribs off the back wall's inside, either side of the switch's body, from the base's top to the ceiling."""
+    w = SW_BODY[0] / 2 + SW_CLR
+    t, d = SW_RIB
+    return (_box(SW_X - w - t, SW_X - w, CAV_Y1 - d, CAV_Y1 + 0.01, pl.BASE_T, Z_SPK_TOP + 0.01)
+            .union(_box(SW_X + w, SW_X + w + t, CAV_Y1 - d, CAV_Y1 + 0.01, pl.BASE_T, Z_SPK_TOP + 0.01)))
+
+
+def sw_label():
+    """'MUTE' engraved in the back face under the switch, reading the right way from behind."""
+    txt, h, d = SW_LABEL
+    t = cq.Workplane("XZ").text(txt, h, d + 1.0, halign="center", valign="center", kind="bold")
+    # the XZ plane's normal is -Y: turn it to face +Y (seen from behind, X runs right to left)
+    t = t.rotate((0, 0, 0), (0, 0, 1), 180)
+    bb = t.val().BoundingBox()
+    return t.translate((SW_X - (bb.xmin + bb.xmax) / 2, pl.P_D1 - d - bb.ymin, SW_LABEL_Z - (bb.zmin + bb.zmax) / 2))
+
+
+def mute_switch(lever_down=True):
+    """The MTS-102 in place (desk frame): body and lugs inside, bushing, washer, nut and lever outside."""
+    bx, by, bz = SW_BODY
+    sw = _box(SW_X - bx / 2, SW_X + bx / 2, CAV_Y1 - by, CAV_Y1, SW_Z - bz / 2, SW_Z + bz / 2)
+    for dz in (-4.7, 0.0, 4.7):
+        sw = sw.union(_box(SW_X - 1.0, SW_X + 1.0, CAV_Y1 - by - SW_LUG_L, CAV_Y1 - by, SW_Z + dz - 0.25,
+                           SW_Z + dz + 0.25))
+    bd, bl = SW_BUSH
+    sw = sw.union(_ycyl(SW_X, SW_Z, bd - 0.1, CAV_Y1, CAV_Y1 + bl))
+    af, nt, wt = SW_NUT
+    nut = (cq.Workplane("XZ").workplane(offset=-(pl.P_D1 + wt)).center(SW_X, SW_Z)
+           .polygon(6, af / math.cos(math.pi / 6)).extrude(-nt))
+    sw = sw.union(_ycyl(SW_X, SW_Z, af + 1.0, pl.P_D1, pl.P_D1 + wt)).union(nut)
+    ld, ll = SW_LEVER
+    a = math.radians(-18.0 if lever_down else 18.0)
+    lever = (_ycyl(0, 0, ld, 0, ll).rotate((0, 0, 0), (1, 0, 0), math.degrees(a))
+             .translate((SW_X, CAV_Y1 + bl, SW_Z)))
+    return sw.union(lever)
 
 
 def grille_xy():
@@ -356,11 +438,30 @@ def speaker():
     return {k: v.translate((SPK_X, SPK_Y, Z_CONE)) for k, v in rs.speaker_parts().items()}
 
 
+def seal_ring(free=True):
+    """A TPU seal ring at the origin, its base on z = 0 and its lip up (as printed); squeezed to FOAM_T if not free."""
+    r0, r1 = SEAL_R
+    w, ro0, ro1 = SEAL_LIP
+    h = SEAL_H if free else FOAM_T
+    ro_tip = ro0 + (ro1 - ro0) * (h - SEAL_BASE_T) / (SEAL_H - SEAL_BASE_T) if free else ro1
+    ring = cq.Workplane("XY").circle(r1).circle(r0).extrude(SEAL_BASE_T)
+    lip = (cq.Workplane("XY").workplane(offset=SEAL_BASE_T - 0.01).circle(ro0).workplane(offset=h - SEAL_BASE_T + 0.01)
+           .circle(ro_tip).loft())
+    lip = lip.cut(cq.Workplane("XY").workplane(offset=SEAL_BASE_T - 0.02).circle(ro0 - w)
+                  .workplane(offset=h - SEAL_BASE_T + 0.04).circle(ro_tip - w).loft())
+    return ring.union(lip)
+
+
+def seal_on_board(x, z, free=False):
+    """A seal ring in place on the PCB's mic face at desk (x, z), lip toward the front wall."""
+    return seal_ring(free).rotate((0, 0, 0), (1, 0, 0), 90).translate((x, YM, z))
+
+
 def foam():
-    """Mic foam rings and the speaker's gasket (compressed thickness)."""
+    """The TPU seal rings (squeezed, on the PCB round the mics and the LEDs) and the speaker's gasket (squeezed)."""
     rings = None
     for x, z in collar_xz():
-        r = _ycyl(x, z, COLLAR_OD, Y_FRONT_IN + COLLAR_H, YM).cut(_ycyl(x, z, COLLAR_ID, Y_FRONT_IN, YM + 1))
+        r = seal_on_board(x, z)
         rings = r if rings is None else rings.union(r)
     w, h, _ = rs.SPK
     gasket = _box(SPK_X - w / 2, SPK_X + w / 2, SPK_Y - h / 2, SPK_Y + h / 2, SPK_FLOOR, Z_CONE).cut(
@@ -374,8 +475,65 @@ def wires():
     out = {}
     for n, (x0, x1, z0, z1), y1 in (("wire_pwr", PWR_CHAN, CAV_Y0 + 3.0), ("wire_spk", SPK_CHAN, CAV_Y0_SPK - 0.3)):
         xc, zc = (x0 + x1) / 2, (z0 + z1) / 2
+        if n == "wire_pwr":
+            xc = x0 + 2.0                                          # the left of its channel: the mute pair on the right
         out[n] = _box(xc - 1.5, xc + 1.5, BOARD_CAV[3] - 1.0, y1, zc - 1.5, zc + 1.5)
+    # the mute pair (D3 + GND pads -> the switch's lugs), a 2 mm bundle along the right of the power channel, then
+    # straight back under the switch's lugs
+    x0, x1, z0, z1 = PWR_CHAN
+    xm, zm = x1 - 1.5, (z0 + z1) / 2
+    out["wire_mute"] = _box(xm - 1.0, xm + 1.0, BOARD_CAV[3] - 1.0, CAV_Y1 - SW_BODY[1] - SW_LUG_L - 0.5, zm - 1.0,
+                            zm + 1.0)
     return out
+
+
+def mute_pads():
+    """The ReSpeaker's through-hole pads for the switch (desk X, Z; soldered from the board's back, Y_PCB_B): XIAO_D3
+    and the GND beside the Usr button, on the bottom-edge breakout row (Seeed's pinout photo, measured)."""
+    return {"D3": at((-32.65, -15.2)), "GND": at((-26.5, -15.2))}
+
+
+def tpu_foot():
+    """A TPU foot as printed: puck on the bed, peg up."""
+    d, h = TPU_FOOT
+    pd, ph = TPU_PEG
+    return (cq.Workplane("XY").circle(d / 2).extrude(h).faces("<Z").edges().chamfer(0.4)
+            .union(cq.Workplane("XY").workplane(offset=h - 0.01).circle(pd / 2).extrude(ph + 0.01)))
+
+
+def tpu_feet_desk():
+    """The four TPU feet in place under the base (desk frame)."""
+    out = None
+    for x, y in pl.feet():
+        f = tpu_foot().translate((x, y, -TPU_FOOT[1]))          # puck under the base, peg up into its recess
+        out = f if out is None else out.union(f)
+    return out
+
+
+def tpu_gasket(free=True):
+    """The speaker's TPU gasket as printed: plate on the bed, lip up (fit it lip down, on the grille)."""
+    w, h, _ = rs.SPK
+    g = cq.Workplane("XY").rect(w, h).extrude(GASKET_T).cut(_zcyl(0, 0, rs.SPK_CONE_D + 1.0, -1, 5))
+    r, t, lh = GASKET_LIP
+    lh = lh if free else SPK_FOAM - GASKET_T
+    return g.union(_zcyl(0, 0, 2 * (r + t), GASKET_T - 0.01, GASKET_T + lh).cut(_zcyl(0, 0, 2 * r, -1, 5)))
+
+
+TPU_NAMES = {"feet": "voice_tpu_feet", "seals": "voice_tpu_seal_rings", "gasket": "voice_tpu_speaker_gasket"}
+
+
+def tpu_parts():
+    """The TPU 95A parts laid out for printing, flat, no supports: 4 feet, 3 seal rings, the speaker's gasket."""
+    sp = TPU_FOOT[0] + 4.0
+    feet = None
+    for i in range(4):
+        f = tpu_foot().translate(((i % 2) * sp, (i // 2) * sp, 0))
+        feet = f if feet is None else feet.union(f)
+    seals = None
+    for i in range(3):
+        r = seal_ring().translate((i * (2 * SEAL_R[1] + 4.0), 0, 0))
+        seals = r if seals is None else seals.union(r)
+    return {TPU_NAMES["feet"]: feet, TPU_NAMES["seals"]: seals, TPU_NAMES["gasket"]: tpu_gasket()}
 
 
 # --- export ---
@@ -398,6 +556,8 @@ def standins():
         out.update({f"spk_{k}": v for k, v in speaker().items()})
         out.update(foam())
         out.update(wires())
+        out["mute_switch"] = mute_switch()
+        out["feet"] = tpu_feet_desk()
         out["sensor"] = pl.sensor_board_box()
         out["port"] = pl.port_box()
         ins = None
@@ -420,7 +580,7 @@ def export(out_dir="out/voice", with_standins=True):
     if os.path.isdir(os.path.join(out_dir, "standins")):
         shutil.rmtree(os.path.join(out_dir, "standins"))
     os.makedirs(out_dir, exist_ok=True)
-    for name, part in print_parts().items():
+    for name, part in {**print_parts(), **tpu_parts()}.items():
         cq.exporters.export(part, os.path.join(out_dir, name + ".stl"), tolerance=0.05, angularTolerance=0.1)
     if with_standins:
         sd = os.path.join(out_dir, "standins")

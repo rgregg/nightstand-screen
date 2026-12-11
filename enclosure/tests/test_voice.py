@@ -32,6 +32,7 @@ def vx():
         inside_parts.update(v.speaker())
         inside_parts.update(v.foam())
         inside_parts.update(v.wires())
+        inside_parts["mute_switch"] = v.mute_switch()
         yield asm, inside_parts
 
 
@@ -89,7 +90,8 @@ def test_nothing_collides(vx):
     for n in BOARD_PARTS:
         board = parts[n] if board is None else board.union(parts[n])
     groups = {"board": board, "speaker": parts["speaker"], "sensor": others["sensor"], "port": others["port"],
-              "wire_pwr": parts["wire_pwr"], "wire_spk": parts["wire_spk"]}
+              "wire_pwr": parts["wire_pwr"], "wire_spk": parts["wire_spk"], "wire_mute": parts["wire_mute"],
+              "mute_switch": parts["mute_switch"]}
     gn = list(groups)
     for i, na in enumerate(gn):
         for nc in gn[i + 1:]:
@@ -155,9 +157,56 @@ def test_board_drops_in(vx):
         bb = parts[n].val().BoundingBox()
         sweep = pl._box(bb.xmin, bb.xmax, bb.ymin, bb.ymax, -1.0, bb.zmax)
         assert vol(sweep, body) < 0.01, n
-    # the mics pass the collars with room to spare; the foam is squeezed 20 % or less
+    # the mics pass the collars with room to spare
     assert v.MIC_GAP - v.COLLAR_H - rs.MIC_BODY[2] >= 0.3
-    assert 0.75 <= v.FOAM_T / 2.0 <= 0.85
+    # the TPU seal rings ride on the board: free, their lips pass the front wall (0.15+ clear) and touch nothing but
+    # their own collar, whose chamfer lifts the lip as far as it is then squeezed
+    walls = body
+    for x, z in v.collar_xz():
+        walls = walls.cut(v._ycyl(x, z, v.COLLAR_OD + 0.4, v.Y_FRONT_IN - 0.02, v.Y_FRONT_IN + v.COLLAR_H + 0.02))
+    for x, z in v.collar_xz():
+        r = v.seal_on_board(x, z, free=True)
+        bb = r.val().BoundingBox()
+        assert bb.ymin >= v.Y_FRONT_IN + 0.15
+        assert vol(pl._box(bb.xmin, bb.xmax, bb.ymin, bb.ymax, -1.0, bb.zmax), walls) < 0.01, (x, z)
+    squeeze = v.SEAL_H - v.FOAM_T
+    assert 0.3 <= squeeze <= v.COLLAR_CH + 0.05
+
+
+def test_tpu_parts(vx):
+    # the soft parts are TPU 95A, printed flat with no supports: feet, seal rings, the speaker's gasket
+    asm, parts = vx
+    base = asm["base"]
+    tp_ = v.tpu_parts()
+    assert set(tp_) == set(v.TPU_NAMES.values())
+    for n, p in tp_.items():
+        bb = p.val().BoundingBox()
+        assert bb.zmin == pytest.approx(0.0, abs=1e-6), n
+    assert tp_[v.TPU_NAMES["feet"]].solids().size() == 4 and tp_[v.TPU_NAMES["seals"]].solids().size() == 3
+    # no overhang past 45 degrees: the rings' lips lean in less than 1:1, the gasket's lip and the feet are straight
+    w, ro0, ro1 = v.SEAL_LIP
+    assert abs(ro0 - ro1) <= (v.SEAL_H - v.SEAL_BASE_T) and w >= 0.5 and ro1 - w > v.SEAL_R[0]
+    # seal rings: round each mic and the LED pair, base ring clear of the mic body, lip on the collar's flat face
+    mw, md, _ = rs.MIC_BODY
+    assert v.SEAL_R[0] >= math.hypot(mw, md) / 2 + 0.6
+    assert v.COLLAR_ID / 2 <= ro1 - w and ro1 <= v.COLLAR_OD / 2 - v.COLLAR_CH
+    assert vol(parts["foam_mic"], asm["plinth"]) < 0.01
+    # feet: 10-12 across, 5 tall (the speaker's gap: 4-6), pegs pressed into the base's recesses (0.2 interference),
+    # clear of the base screws' heads
+    d, h = v.TPU_FOOT
+    assert 10.0 <= d <= 12.0 and 4.0 <= h <= 6.0 and h == pytest.approx(v.FEET_H)
+    feet = v.tpu_feet_desk()
+    pd, ph = v.TPU_PEG
+    interference = math.pi * ((pd / 2) ** 2 - (pl.FOOT_D / 2) ** 2) * ph * 4
+    assert vol(feet, base) == pytest.approx(interference, rel=0.05)
+    assert feet.val().BoundingBox().zmin == pytest.approx(-h)
+    for fx, fy in pl.feet():
+        for sx, sy in v.BASE_SCREWS:
+            assert math.hypot(fx - sx, fy - sy) >= d / 2 + hw.BH_HEAD_D / 2 + 0.5, (fx, fy, sx, sy)
+    # gasket: the speaker's face, a lip outside the grille's holes; squeezed to the clamp's gap
+    r, t, lh = v.GASKET_LIP
+    assert r >= v.GRILLE_D / 2 + 1.0 and r + t <= min(rs.SPK[:2]) / 2 - 1.0
+    assert v.GASKET_T + lh - v.SPK_FOAM >= 0.3
 
 
 def test_mics_sealed_to_front_holes(vx):
@@ -213,11 +262,11 @@ def test_buttons(vx):
     mx, mz = v.at(rs.BTN_MUTE)
     ux, uz = v.at(rs.BTN_USR)
     front_of_button = v.YM - rs.BTN[2]
-    # Mute: a hole straight through the front face to its cap, which stays behind the face
-    assert not inside(body, (mx, pl.P_D0 + 0.1, mz)) and front_of_button > pl.P_D0 + 1.0
-    assert v.MUTE_HOLE_D >= 4.0
-    # Usr: covered, in a recess deep enough for it, run down to the underside so it passes as the board drops in
-    assert inside(body, (ux, pl.P_D0 + 0.3, uz))
+    # both covered now (mute is the switch on the back), each in a recess deep enough for it, run down to the
+    # underside so it passes as the board drops in
+    for x, z in ((mx, mz), (ux, uz)):
+        assert inside(body, (x, pl.P_D0 + 0.3, z)) and inside(body, (x, v.Y_FRONT_IN - v.BTN_RECESS[2] - 0.3, z))
+        assert not inside(body, (x, v.Y_FRONT_IN - v.BTN_RECESS[2] + 0.2, z))
     assert v.Y_FRONT_IN - v.BTN_RECESS[2] <= front_of_button - 0.25
     assert v.FRONT_T - v.BTN_RECESS[2] >= 1.2
 
@@ -242,10 +291,10 @@ def test_sensor_in_front_left_corner(vx):
 
 
 def test_front_face_openings(vx):
-    # the front face is closed but for the mic holes, the mute hole and the sensor's louvres
+    # the front face is closed but for the mic holes and the sensor's louvres
     asm, _ = vx
     body = asm["plinth"]
-    holes = [(x, z, v.MIC_HOLE_D / 2) for x, z in v.mic_xz()] + [(*v.at(rs.BTN_MUTE), v.MUTE_HOLE_D / 2 + 0.8)]
+    holes = [(x, z, v.MIC_HOLE_D / 2) for x, z in v.mic_xz()]
     bad = []
     for i in range(80):
         x = -pl.P_W / 2 + pl.P_R + 0.5 + i * (pl.P_W - 2 * pl.P_R - 1) / 79
@@ -308,7 +357,7 @@ def test_wire_channels(vx):
     # under the slot, clear of the tongue screws' driver paths and of the slot
     asm, parts = vx
     body = asm["plinth"]
-    for n in ("wire_pwr", "wire_spk"):
+    for n in ("wire_pwr", "wire_spk", "wire_mute"):
         assert vol(parts[n], body) < 0.01, n
         for start, d in pl._screw_axes():
             t = (0.0 - start.z) / d.z
@@ -322,6 +371,63 @@ def test_wire_channels(vx):
     assert lead <= 150.0
     # the current budget from the rear socket (5 V / 3 A supply)
     assert sum(v.POWER_BUDGET_A.values()) <= 3.0 * 0.8
+
+
+def test_mute_switch(vx):
+    # a toggle on the back face, lever down = muted, clear of the rear USB-C socket, held by its nut and kept from
+    # turning by ribs, put in from inside, the plinth's height unchanged
+    asm, parts = vx
+    body, base = asm["plinth"], asm["base"]
+    y_out = pl.P_D1
+    # its hole is open through the back wall; the wall round it is solid where the washer and nut bear
+    assert not inside(body, (v.SW_X, y_out - 0.1, v.SW_Z)) and not inside(body, (v.SW_X, v.CAV_Y1 + 0.1, v.SW_Z))
+    r = v.SW_NUT[0] / 2 + 0.5
+    for a in range(0, 360, 30):
+        p = (v.SW_X + r * math.cos(math.radians(a)), y_out - 0.3, v.SW_Z + r * math.sin(math.radians(a)))
+        assert inside(body, p), a
+    # the bushing takes the wall, the lock washer and the nut, with a thread to spare
+    assert (y_out - v.CAV_Y1) + v.SW_NUT[2] + v.SW_NUT[1] + 0.5 <= v.SW_BUSH[1]
+    # ribs either side of the body, solid, close round it
+    w = v.SW_BODY[0] / 2 + v.SW_CLR
+    for sx in (-1, 1):
+        assert inside(body, (v.SW_X + sx * (w + v.SW_RIB[0] / 2), v.CAV_Y1 - v.SW_RIB[1] / 2, v.SW_Z))
+    # inside the speaker room below its ceiling, above the base; the height stays as it was
+    bb = parts["mute_switch"].val().BoundingBox()
+    assert bb.zmin >= pl.BASE_T + 2.0 and v.SW_Z + v.SW_BODY[2] / 2 <= v.Z_SPK_TOP - 1.0
+    assert v.P_H == pytest.approx(39.2)
+    # far from the rear USB-C socket, and clear of the rear-right base screw's boss and the pillar
+    pb = pl.port_box().val().BoundingBox()
+    assert v.SW_X - v.SW_BODY[0] / 2 - pb.xmax >= 40.0
+    for x, y in v.BASE_SCREWS:
+        if y > 40:
+            assert abs(x - v.SW_X) - v.SW_BODY[0] / 2 - v.SW_RIB[0] - v.SW_CLR >= v.KEEP_R - 2.0 + 0.5, (x, y)
+    # put in from inside: body, lugs and bushing slide back into place from clear of the wall
+    bx, by, bz = v.SW_BODY
+    ins = v._box(v.SW_X - bx / 2, v.SW_X + bx / 2, v.CAV_Y1 - by - v.SW_LUG_L, v.CAV_Y1, v.SW_Z - bz / 2,
+                 v.SW_Z + bz / 2).union(v._ycyl(v.SW_X, v.SW_Z, v.SW_BUSH[0] - 0.1, v.CAV_Y1, v.CAV_Y1 + v.SW_BUSH[1]))
+    for dy in (0.0, 2.0, 4.0, v.SW_BUSH[1] + 0.5):
+        moved = ins.translate((0, -dy, 0))
+        assert vol(moved, body) < 0.01 and vol(moved, base) < 0.01, dy
+        for n, part in parts.items():
+            if n not in ("mute_switch", "wire_mute") and not n.startswith("foam"):   # its wires go on first
+                assert vol(moved, part) < 0.01, (dy, n)
+    # "MUTE" engraved under it, below the washer, in the back face
+    lb = v.sw_label().val().BoundingBox()
+    assert lb.zmax <= v.SW_Z - (v.SW_NUT[0] / 2 + 0.5) - 1.0 and lb.zmin >= 1.5
+    assert lb.ymin == pytest.approx(y_out - v.SW_LABEL[2], abs=0.01)
+    assert abs((lb.xmin + lb.xmax) / 2 - v.SW_X) < 0.1
+    # the label is cut: a point in the middle of its band shows less body than a solid face would
+    hits = sum(not inside(body, (lb.xmin + i * (lb.xmax - lb.xmin) / 60, y_out - 0.3, v.SW_LABEL_Z)) for i in range(61))
+    assert hits >= 8
+    # its wires reach: the pads on the board's bottom-edge breakout, the pair along the power channel to the lugs
+    pads = v.mute_pads()
+    for x, z in pads.values():
+        assert v.Z_BOARD0 + 1.0 <= z <= v.Z_BOARD0 + 3.0 and v.PWR_CHAN[0] <= x <= v.CAV_X
+    wb = parts["wire_mute"].val().BoundingBox()
+    assert wb.xmin >= v.PWR_CHAN[0] and wb.xmax <= v.PWR_CHAN[1]
+    assert wb.ymax <= v.CAV_Y1 - by - v.SW_LUG_L
+    run = (abs(pads["D3"][0] - (wb.xmin + wb.xmax) / 2) + (wb.ymax - v.Y_PCB_B) + abs(v.SW_Z - pads["D3"][1]))
+    assert run + 10.0 <= 100.0
 
 
 def test_tongue_screws_reachable(vx):
