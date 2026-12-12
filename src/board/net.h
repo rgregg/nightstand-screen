@@ -5,6 +5,7 @@
 #include "core/panel_config.h"
 
 // Wi-Fi + MQTT + SNTP on its own task, so the UI loop never waits on the network.
+// With no MQTT host configured it only keeps Wi-Fi up (and SNTP).
 // net_loop() (main task) delivers received CustomSend payloads to on_payload.
 void net_begin(const PanelConfig& cfg, void (*on_payload)(std::string_view));
 void net_loop();

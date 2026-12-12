@@ -7,7 +7,8 @@
 // Settings web UI. In setup mode it runs a WPA2 SoftAP "nightstand-XXXX" (random
 // per-boot passphrase shown on screen) with a
 // captive DNS; in normal mode the same form is served at /config on the LAN.
-// Saving a valid form stores it and reboots.
+// Saving a valid form stores it and reboots. Setup needs only Wi-Fi and the admin password;
+// MQTT, panel name and voice can be finished later on the LAN page.
 void portal_begin_setup();         // SoftAP + captive portal
 void portal_begin_sta(const PanelConfig& current);  // /config on the station IP
 void portal_loop();

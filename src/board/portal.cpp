@@ -75,6 +75,7 @@ String field(const char* label, const char* name, const String& value, const cha
 
 String form_html(const String& error) {
   const PanelConfig& c = s_current;
+  const bool incomplete = !s_setup && !config_complete(c);
   String b =
       "<!DOCTYPE html><html><head><meta charset=utf-8><meta name=viewport "
       "content=\"width=device-width,initial-scale=1\"><title>Nightstand setup</title><style>"
@@ -83,26 +84,34 @@ String form_html(const String& error) {
       "button{margin-top:1.2rem;background:#0a7;color:#fff;border:0;border-radius:.3rem}"
       ".err{color:#c00}.hint{color:#888;font-size:.85rem}</style></head><body><h2>Nightstand setup</h2>";
   if (error.length()) b += "<p class=err>" + esc(error) + "</p>";
+  if (incomplete) b += "<p><b>Almost done.</b> Fill in the MQTT host and panel name to start the panel.</p>";
   b += "<form method=POST action=/save><datalist id=nets>" + s_scan_options + "</datalist>";
   b += field("Wi-Fi network", "ssid", esc(c.wifi_ssid), "text", "list=nets required");
   b += field("Wi-Fi password", "wpass", "", "password",
              c.wifi_pass.empty() ? "" : "placeholder=\"(unchanged)\"");
-  b += field("MQTT host", "mhost", esc(c.mqtt_host), "text", "required");
+  b += field("Admin password (user \"admin\")", "apass", "", "password",
+             c.admin_pass.empty() ? "required minlength=8" : "minlength=8 placeholder=\"(unchanged)\"");
+  b += "<p class=hint>The admin password protects the settings page, firmware update and screenshots on your "
+       "network. You will need it to finish setup there.</p>";
+  // In the setup portal everything else is optional: Wi-Fi and the admin password are enough, and the
+  // rest can be finished later on the LAN settings page.
+  b += s_setup ? "<details><summary>MQTT, panel name and voice (optional, or finish later on your network)</summary>"
+               : "<h3>Panel</h3>";
+  b += field("MQTT host", "mhost", esc(c.mqtt_host));
   b += field("MQTT port", "mport", String(c.mqtt_port), "number", "min=1 max=65535");
   b += field("MQTT user", "muser", esc(c.mqtt_user));
   b += field("MQTT password", "mpass", "", "password", c.mqtt_pass.empty() ? "" : "placeholder=\"(unchanged)\"");
-  b += field("Panel name", "panel", esc(c.panel), "text", "required pattern=\"[A-Za-z0-9_-]{1,32}\"");
-  b += "<p class=hint>Topics: cmnd/&lt;panel&gt;/CustomSend and tele/&lt;panel&gt;/RESULT. "
+  b += field("Panel name", "panel", esc(c.panel), "text", "pattern=\"[A-Za-z0-9_-]{1,32}\"");
+  b += "<p class=hint>MQTT host and panel name go together; leave both blank to stay on Wi-Fi only. "
+       "Topics: cmnd/&lt;panel&gt;/CustomSend and tele/&lt;panel&gt;/RESULT. "
        "Add the same name as a panel in the NSPanel add-on (model eu, updateMode manual).</p>";
   b += field("Time zone (POSIX)", "tz", esc(c.tz));
-  b += field("Admin password (user \"admin\")", "apass", "", "password",
-             c.admin_pass.empty() ? "required minlength=8" : "minlength=8 placeholder=\"(unchanged)\"");
-  b += "<p class=hint>The admin password protects this page, firmware update and screenshots on your network.</p>";
   b += field("Voice server (optional)", "vurl", esc(c.voice_url), "text", "placeholder=\"ws://host:8765\"");
   b += field("Voice token", "vtok", "", "password", c.voice_token.empty() ? "" : "placeholder=\"(unchanged)\"");
   b += "<p class=hint>From <code>voice-server token &lt;panel name&gt;</code>. Leave the server blank for no voice.</p>";
-  b += "<p class=hint>Blank password fields keep the stored value.</p>"
-       "<button type=submit>Save &amp; reboot</button></form>";
+  if (s_setup) b += "</details>";
+  if (!s_setup) b += "<p class=hint>Blank password fields keep the stored value.</p>";
+  b += "<button type=submit>Save &amp; reboot</button></form>";
   if (!s_setup) b += "<p><a href=/update>Firmware update</a> &middot; <a href=/screenshot>Screenshot</a></p>";
   b += "</body></html>";
   return b;
@@ -143,8 +152,12 @@ void handle_save() {
   }
   config_save(merged);
   s_web.send(200, "text/html",
-             "<html><body><h3>Saved.</h3><p>Rebooting and joining <b>" + esc(merged.wifi_ssid) +
-                 "</b>.</p></body></html>");
+             "<html><body><h3>Saved.</h3><p>Rebooting and joining <b>" + esc(merged.wifi_ssid) + "</b>." +
+                 (config_complete(merged)
+                      ? String("</p>")
+                      : String(" Then finish setup at the address shown on the screen (user admin and the "
+                               "password you just set).</p>")) +
+                 "</body></html>");
   s_reboot_at_ms = millis() + 1500;
 }
 

@@ -33,14 +33,21 @@ python3 scripts/ota_upload.py --password-file ~/.nightstand-admin <board-ip> .pi
 NIGHTSTAND_ADMIN_PASSWORD=... python3 scripts/ota_upload.py <board-ip> .pio/build/nightstand/firmware.bin
 ```
 
-The board reboots into the new image; if it does not reach MQTT within 3 minutes the previous image boots again.
+The board reboots into the new image; if it does not reach MQTT within 3 minutes the previous image boots again
+(Wi-Fi, for a board whose MQTT settings are not filled in yet).
 
 ## Security
 
 - First setup runs a WPA2 SoftAP portal (`nightstand-XXXX`) whose random passphrase is new every boot and
   shown only on the screen (with a Wi-Fi QR code), so joining it proves you are at the device. The setup
-  form never shows or reuses stored passwords; every password is entered again. It asks for an admin
-  password (8+ characters), kept in NVS.
+  form never shows or reuses stored passwords; every password is entered again. Only the Wi-Fi network and
+  an admin password (8+ characters, kept in NVS) are required there; MQTT, panel name, time zone and voice
+  are optional (folded away) and can be finished later on the LAN settings page.
+- Wi-Fi only: with Wi-Fi set but no MQTT host / panel name, the board joins Wi-Fi, shows
+  "Finish setup at http://<ip>/" on screen and serves the settings page (digest auth, the admin password set
+  in the portal). The portal asks for that password rather than showing one on screen, so the LAN page is
+  never open and no password is ever displayed. MQTT host and panel name go together; voice needs the panel
+  name. Once both are saved the board reboots into the panel UI.
 - On the LAN, the settings page (`/`, `/config`, `/save`), firmware upload (`/update`) and `/screenshot`
   require HTTP digest auth as user `admin`. POSTs with an `Origin`/`Referer` from another host are refused.
 - On the authenticated LAN form, a blank password field keeps the stored value only while the Wi-Fi SSID / MQTT host is unchanged, so a
@@ -49,7 +56,8 @@ The board reboots into the new image; if it does not reach MQTT within 3 minutes
   (`voice-server token <panel name>` on the server). With them the screen shows the voice overlay
   ([docs/voice-assistant-design.md](docs/voice-assistant-design.md)); without them nothing changes. The token is
   kept like the MQTT password: blank keeps it only while the URL is unchanged.
-- OTA: a new image must boot and reach MQTT within 3 minutes or the previous image boots again.
+- OTA: a new image must boot and reach MQTT within 3 minutes or the previous image boots again (a board
+  with no MQTT settings yet only has to reach Wi-Fi).
 - **Out of scope:** signed OTA images, secure boot and flash encryption. Anyone with the admin password, or
   USB access to the board, can install any firmware; the MQTT and Wi-Fi passwords in NVS are readable over
   USB. Plain MQTT (no TLS) is used.

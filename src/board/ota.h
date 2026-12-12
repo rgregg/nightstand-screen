@@ -8,6 +8,7 @@ void ota_web_setup(WebServer& server);
 bool ota_in_progress();
 // Uploads need the admin digest auth and are refused while the running image is
 // still unconfirmed. Rollback guard: an unconfirmed image (first boot after OTA) is marked valid once
-// healthy (MQTT connected) within 3 minutes, else the previous image boots.
+// healthy within 3 minutes (MQTT connected; Wi-Fi up when MQTT is not
+// configured yet, see ota_image_healthy), else the previous image boots.
 void ota_rollback_begin();
 void ota_rollback_check(bool healthy);

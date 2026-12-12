@@ -129,6 +129,8 @@ void net_task(void*) {
         next_wifi_ms = now + wifi_backoff;
         wifi_backoff = std::min(wifi_backoff * 2, kMaxBackoffMs);
       }
+    } else if (g_cfg.mqtt_host.empty()) {
+      // Wi-Fi only: setup is finished on the LAN settings page.
     } else if (!g_mqtt.connected()) {
       if (g_mqtt_up) {
         g_mqtt_up = false;
@@ -194,7 +196,7 @@ void net_begin(const PanelConfig& cfg, void (*on_payload)(std::string_view)) {
   snprintf(id, sizeof(id), "nightstand-%02x%02x%02x", mac[3], mac[4], mac[5]);
   g_client_id = id;
 
-  g_mqtt.setServer(g_cfg.mqtt_host.c_str(), g_cfg.mqtt_port);
+  if (!g_cfg.mqtt_host.empty()) g_mqtt.setServer(g_cfg.mqtt_host.c_str(), g_cfg.mqtt_port);
   g_mqtt.setBufferSize(kMqttBuffer);
   g_mqtt.setKeepAlive(30);
   g_mqtt.setSocketTimeout(5);

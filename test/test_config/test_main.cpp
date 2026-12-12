@@ -139,6 +139,82 @@ static void test_setup_save_never_keeps_stored_passwords() {
   TEST_ASSERT_EQUAL_STRING("old-mqtt", sta.mqtt_pass.c_str());
 }
 
+static PanelConfig wifi_only() {
+  PanelConfig c;
+  c.wifi_ssid = "net";
+  c.wifi_pass = "wifi-pass";
+  c.admin_pass = "admin-secret";
+  return c;
+}
+
+static void test_wifi_and_admin_password_are_enough() {
+  PanelConfig c = wifi_only();
+  TEST_ASSERT_FALSE(validate(c).has_value());
+  TEST_ASSERT_FALSE(config_complete(c));  // valid, but runs Wi-Fi only
+  TEST_ASSERT_TRUE(config_complete(good()));
+}
+
+static void test_wifi_only_still_needs_admin_password() {
+  // The LAN settings page must never be open: no Wi-Fi-only save without an admin password.
+  PanelConfig c = wifi_only();
+  c.admin_pass = "";
+  TEST_ASSERT_TRUE(validate(c).has_value());
+  TEST_ASSERT_FALSE(config_complete(c));
+  c.admin_pass = "short";
+  TEST_ASSERT_TRUE(validate(c).has_value());
+  c = wifi_only();
+  c.wifi_ssid = "";
+  TEST_ASSERT_TRUE(validate(c).has_value());
+}
+
+static void test_mqtt_host_and_panel_go_together() {
+  PanelConfig c = wifi_only();
+  c.mqtt_host = "broker";
+  TEST_ASSERT_TRUE(validate(c).has_value());  // host without a panel name
+  c = wifi_only();
+  c.panel = "nightstand_dev";
+  TEST_ASSERT_TRUE(validate(c).has_value());  // panel name without a host
+  c.mqtt_host = "broker";
+  TEST_ASSERT_FALSE(validate(c).has_value());
+  TEST_ASSERT_TRUE(config_complete(c));
+}
+
+static void test_wifi_only_rejects_voice_without_panel() {
+  PanelConfig c = wifi_only();
+  c.voice_url = "ws://10.0.1.175:8765";
+  c.voice_token = "0123456789abcdef0123";
+  TEST_ASSERT_TRUE(validate(c).has_value());
+  c.mqtt_host = "broker";
+  c.panel = "nightstand_dev";
+  TEST_ASSERT_FALSE(validate(c).has_value());
+}
+
+static void test_setup_save_with_wifi_only() {
+  // What the SoftAP portal stores when only Wi-Fi and the admin password are filled in.
+  PanelConfig form = wifi_only();
+  PanelConfig out = apply_form(FormMode::Setup, PanelConfig{}, form);
+  TEST_ASSERT_FALSE(validate(out).has_value());
+  TEST_ASSERT_FALSE(config_complete(out));
+  // Finishing on the LAN page keeps the stored Wi-Fi and admin passwords when left blank.
+  PanelConfig lan = out;
+  lan.wifi_pass = lan.admin_pass = "";
+  lan.mqtt_host = "broker";
+  lan.panel = "nightstand_dev";
+  PanelConfig done = apply_form(FormMode::Authenticated, out, lan);
+  TEST_ASSERT_EQUAL_STRING("wifi-pass", done.wifi_pass.c_str());
+  TEST_ASSERT_EQUAL_STRING("admin-secret", done.admin_pass.c_str());
+  TEST_ASSERT_TRUE(config_complete(done));
+}
+
+static void test_ota_health_without_mqtt() {
+  // No MQTT settings yet: Wi-Fi up is healthy, so a fresh image is not rolled back.
+  TEST_ASSERT_TRUE(ota_image_healthy(wifi_only(), true, false));
+  TEST_ASSERT_FALSE(ota_image_healthy(wifi_only(), false, false));
+  // MQTT configured: it must actually connect.
+  TEST_ASSERT_FALSE(ota_image_healthy(good(), true, false));
+  TEST_ASSERT_TRUE(ota_image_healthy(good(), true, true));
+}
+
 static uint32_t g_seq = 0;
 static uint32_t seq_rand() { return g_seq++ * 2654435761u; }
 
@@ -208,5 +284,11 @@ int main(int, char**) {
   RUN_TEST(test_setup_form_model_has_no_secrets);
   RUN_TEST(test_setup_save_never_keeps_stored_passwords);
   RUN_TEST(test_ap_passphrase);
+  RUN_TEST(test_wifi_and_admin_password_are_enough);
+  RUN_TEST(test_wifi_only_still_needs_admin_password);
+  RUN_TEST(test_mqtt_host_and_panel_go_together);
+  RUN_TEST(test_wifi_only_rejects_voice_without_panel);
+  RUN_TEST(test_setup_save_with_wifi_only);
+  RUN_TEST(test_ota_health_without_mqtt);
   return UNITY_END();
 }

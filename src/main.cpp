@@ -37,6 +37,9 @@ constexpr uint32_t kWipeHoldMs = 3000;
 
 PanelConfig g_cfg;
 bool g_setup_mode = false;
+// Wi-Fi and the admin password are set but MQTT / panel name are not yet: the board joins Wi-Fi,
+// serves the LAN settings page and shows its address on screen.
+bool g_wifi_only = false;
 Handshake g_handshake;
 ClockSource g_clock;
 uint32_t g_seen_session = 0;
@@ -167,6 +170,27 @@ void show_portal_screen() {
   lv_obj_align(qr, LV_ALIGN_RIGHT_MID, -60, 0);
 }
 
+// Wi-Fi-only mode: where to finish setup. Redrawn when the address changes.
+void show_finish_screen(const std::string& ip) {
+  lv_obj_t* scr = lv_screen_active();
+  lv_obj_clean(scr);
+  lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
+  lv_obj_t* t = label(scr, &lv_font_montserrat_36, 0xFFFFFF);
+  lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_t* h = label(scr, &lv_font_montserrat_20, 0xAAAAAA);
+  lv_obj_set_style_text_align(h, LV_TEXT_ALIGN_CENTER, 0);
+  if (ip.empty()) {
+    lv_label_set_text_fmt(t, "Joining Wi-Fi\n%s ...", g_cfg.wifi_ssid.c_str());
+    lv_label_set_text(h, "Wrong network or password? Hold BOOT while powering on\nfor 3 s to erase the settings and start over.");
+  } else {
+    lv_label_set_text_fmt(t, "Finish setup at\nhttp://%s/", ip.c_str());
+    lv_label_set_text(h, "Log in as admin with the password you set in the setup portal,\n"
+                         "then add the MQTT host and panel name (and voice, if you like).");
+  }
+  lv_obj_align(t, LV_ALIGN_CENTER, 0, -50);
+  lv_obj_align_to(h, t, LV_ALIGN_OUT_BOTTOM_MID, 0, 30);
+}
+
 std::tm* local_time(std::tm& tm) {
   const time_t now = time(nullptr);
   if (now <= 1700000000) return nullptr;  // SNTP has not synced
@@ -239,7 +263,7 @@ void update_backlight(uint32_t now) {
   last = now;
   const bool screensaver = g_state.page() == "screensaver";
   const Dimmode& d = g_state.dimmode();
-  const bool awake = g_setup_mode || static_cast<int32_t>(g_awake_until - now) > 0;
+  const bool awake = g_setup_mode || g_wifi_only || static_cast<int32_t>(g_awake_until - now) > 0;
   // Sleeping = the screensaver, or (with the screensaver disabled) any page left alone past the timeout.
   const bool sleeping = screensaver || !awake;
   // A voice turn wakes the panel only to its readable floor: the sleeping ceiling, kept readable.
@@ -353,6 +377,14 @@ void setup() {
     g_setup_mode = true;
     portal_begin_setup();
     show_portal_screen();
+  } else if (!config_complete(g_cfg)) {
+    g_wifi_only = true;
+    Serial.println("[boot] Wi-Fi only: finish setup on the LAN settings page");
+    net_begin(g_cfg, nullptr);  // no MQTT host: Wi-Fi and SNTP only
+    portal_begin_sta(g_cfg);
+    ota_web_setup(portal_server());
+    ota_rollback_begin();  // confirmed once Wi-Fi is up (ota_image_healthy)
+    show_finish_screen("");
   } else {
     Serial.printf("[boot] panel %s\n", g_cfg.panel.c_str());
     net_set_lux_sensor_present(g_lux_present);
@@ -379,6 +411,18 @@ void loop() {
   if (g_setup_mode) {
     light_sensor_loop(millis());
     update_backlight(millis());
+  } else if (g_wifi_only) {
+    net_loop();
+    ota_rollback_check(ota_image_healthy(g_cfg, net_wifi_connected(), net_mqtt_connected()));
+    static std::string shown_ip;
+    const std::string ip = net_wifi_connected() ? net_ip() : std::string();
+    if (ip != shown_ip) {
+      shown_ip = ip;
+      if (!ip.empty()) Serial.printf("[boot] finish setup at http://%s/\n", ip.c_str());
+      show_finish_screen(ip);
+    }
+    light_sensor_loop(millis());
+    update_backlight(millis());
   } else {
     net_loop();
     voice_loop(on_voice_message, on_voice_link);
@@ -395,7 +439,7 @@ void loop() {
         net_publish_event(ev_startup());
       }
     }
-    ota_rollback_check(net_mqtt_connected());
+    ota_rollback_check(ota_image_healthy(g_cfg, net_wifi_connected(), net_mqtt_connected()));
 
     if (g_state.page() != g_sleep_page) {
       g_sleep_page = g_state.page();

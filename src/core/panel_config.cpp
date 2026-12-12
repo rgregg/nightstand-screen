@@ -13,21 +13,30 @@ std::optional<std::string> validate(const PanelConfig& c) {
   if (c.wifi_ssid.empty()) return "Wi-Fi network name is required";
   if (c.wifi_ssid.size() > 32) return "Wi-Fi network name is longer than 32 characters";
   if (c.wifi_pass.size() > 63) return "Wi-Fi password is longer than 63 characters";
-  if (c.mqtt_host.empty()) return "MQTT host is required";
+  if (c.admin_pass.size() < 8) return "Admin password must be at least 8 characters";
+  if (c.mqtt_host.empty() && !c.panel.empty()) return "MQTT host is required with a panel name";
+  if (!c.mqtt_host.empty() && c.panel.empty()) return "Panel name is required with an MQTT host";
   if (c.mqtt_port == 0) return "MQTT port must be 1-65535";
   if (!c.mqtt_user.empty() && c.mqtt_pass.empty()) return "MQTT password is required with an MQTT user";
-  if (c.admin_pass.size() < 8) return "Admin password must be at least 8 characters";
-  if (c.panel.empty()) return "Panel name is required";
   if (c.panel.size() > 32) return "Panel name is longer than 32 characters";
   for (char ch : c.panel) {
     if (!valid_panel_char(ch)) return "Panel name may only use letters, digits, '_' and '-'";
   }
   if (!c.voice_url.empty()) {
+    if (c.panel.empty()) return "Voice needs the panel name (and MQTT) set first";
     if (!parse_voice_url(c.voice_url)) return "Voice server must look like ws://host:8765";
     if (c.voice_token.size() < 16) return "Voice token is required with a voice server (voice-server token NAME)";
   }
   if (c.voice_token.size() > 128) return "Voice token is longer than 128 characters";
   return std::nullopt;
+}
+
+bool config_complete(const PanelConfig& c) {
+  return !validate(c).has_value() && !c.mqtt_host.empty() && !c.panel.empty();
+}
+
+bool ota_image_healthy(const PanelConfig& c, bool wifi_up, bool mqtt_up) {
+  return config_complete(c) ? mqtt_up : wifi_up;
 }
 
 std::string send_topic(const PanelConfig& c) { return "cmnd/" + c.panel + "/CustomSend"; }

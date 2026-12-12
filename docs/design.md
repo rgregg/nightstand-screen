@@ -284,6 +284,8 @@ The add-on is the source of truth for what the panel receives and must send back
   MQTT host/user/password, and panel name (which sets the `cmnd/<panel>/` and `tele/<panel>/` topics). Saving
   reboots onto Wi-Fi and sends `event,startup`. The same settings page stays available at the device IP. Holding
   BOOT at power-on wipes the settings. It extends the thermostat's `softap_provisioning.cpp`; no BLE provisioning.
+  Since 2026-12-11 only Wi-Fi and an admin password are required in the portal; the board then joins Wi-Fi,
+  shows "Finish setup at http://<ip>/" and the rest (MQTT, panel name, voice) is filled in on the LAN page.
 - **Board choice (2026-11-29):** stay on the Sunton ESP32-8048S043C. The Waveshare ESP32-S3-Touch-LCD-4.3 that
   was considered switches its backlight through the CH422G IO expander, which is on/off only with no PWM, so it
   can't do lux dimming without a hardware mod.

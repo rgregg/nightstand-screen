@@ -15,8 +15,18 @@ struct PanelConfig {
   std::string voice_token;  // this screen's device token (voice-server token <panel>)
 };
 
-// Returns an error message, or nullopt when the config is usable.
+// Returns an error message, or nullopt when the config is usable. Wi-Fi and the admin password are
+// always required; MQTT host and panel name may both be left blank (Wi-Fi only, finished later on the
+// LAN settings page), but if either is set both are, and voice needs the panel name.
 std::optional<std::string> validate(const PanelConfig& c);
+
+// True once MQTT and the panel name are set: the board runs the panel UI. A valid config that is not
+// complete runs Wi-Fi only, serving the (password-protected) LAN settings page until it is finished.
+bool config_complete(const PanelConfig& c);
+
+// What a fresh OTA image must reach before it is confirmed: MQTT when it is configured, else Wi-Fi
+// (a board that simply has no MQTT settings yet must not roll back).
+bool ota_image_healthy(const PanelConfig& c, bool wifi_up, bool mqtt_up);
 
 std::string send_topic(const PanelConfig& c);  // cmnd/<panel>/CustomSend
 std::string recv_topic(const PanelConfig& c);  // tele/<panel>/RESULT
