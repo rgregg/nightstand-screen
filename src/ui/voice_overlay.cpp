@@ -245,17 +245,26 @@ void build_popup(uint32_t now) {
 
   const VoicePlaying& p = g_vs->sound();
   const auto& cat = g_vs->catalog();
-  for (size_t i = 0; i < cat.size() && i < 6; ++i) {
-    const int col = static_cast<int>(i % 3), row = static_cast<int>(i / 3);
-    lv_obj_t* b = ui::make_button(panel, S(12 + col * 140), S(56 + row * 78), S(132), S(70), popup_sound_cb,
-                                  (g_popup_ids.push_back(cat[i].id), g_popup_ids.back().c_str()));
-    const bool on = p.playing && p.sound == cat[i].id;
+  // The sounds, three to a row; scrolls when the catalog has more than six.
+  lv_obj_t* grid = ui_box(panel, S(12), S(54), S(420), S(160));
+  lv_obj_add_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(grid, LV_DIR_VER);
+  lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+  lv_obj_set_style_pad_row(grid, S(8), 0);
+  lv_obj_set_style_pad_column(grid, S(8), 0);
+  for (const auto& snd : cat) {
+    g_popup_ids.push_back(snd.id);
+    lv_obj_t* b = ui::make_button(grid, 0, 0, S(132), S(70), popup_sound_cb, g_popup_ids.back().c_str());
+    const bool on = p.playing && p.sound == snd.id;
     if (on) lv_obj_set_style_bg_color(b, theme_accent(), 0);
     lv_obj_set_flex_flow(b, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    const uint32_t cp = voice_icon_cp(cat[i].icon);
+    const uint32_t cp = voice_icon_cp(snd.icon);
     ui_icon(b, S(30), cp ? cp : voice_mdi::kMusicNote, theme_text());
-    ui_label(b, ui_font(S(16)), theme_text(), cat[i].display.c_str());
+    lv_obj_t* name = ui_label(b, ui_font(S(15)), theme_text(), snd.display.c_str());
+    lv_obj_set_width(name, S(124));
+    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_CENTER, 0);
   }
 
   const int y = S(220);
